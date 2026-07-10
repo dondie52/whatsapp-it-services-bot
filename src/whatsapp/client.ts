@@ -30,12 +30,14 @@ export async function sendTextMessage(to: string, text: string): Promise<string 
 
   if (!response.ok) {
     const error = await response.text();
-    console.error('WhatsApp send failed:', error);
+    console.error('WhatsApp Cloud API send failed:', response.status, error);
     throw new Error(`WhatsApp API error: ${response.status}`);
   }
 
   const data = (await response.json()) as { messages?: Array<{ id: string }> };
-  return data.messages?.[0]?.id ?? null;
+  const id = data.messages?.[0]?.id ?? null;
+  console.log('WhatsApp Cloud API sent to', phone, 'id', id);
+  return id;
 }
 
 export async function markAsRead(messageId: string): Promise<void> {

@@ -22,14 +22,24 @@ router.post('/', async (req: Request, res: Response) => {
   res.sendStatus(200);
 
   const body = req.body as WhatsAppWebhookPayload;
-  if (body.object !== 'whatsapp_business_account') return;
+  console.log('Webhook POST', body?.object ?? typeof req.body, JSON.stringify(body)?.slice(0, 800));
+
+  if (body.object !== 'whatsapp_business_account') {
+    console.warn('Webhook ignored — unexpected object:', body?.object);
+    return;
+  }
 
   for (const entry of body.entry ?? []) {
     for (const change of entry.changes ?? []) {
       const value = change.value;
-      if (!value?.messages) continue;
+      if (!value?.messages) {
+        console.log('Webhook event without messages:', change.field);
+        continue;
+      }
 
       for (const message of value.messages) {
+        console.log('Incoming WhatsApp', message.type, 'from', message.from);
+
         if (message.type !== 'text') continue;
 
         const contact = value.contacts?.find((c) => c.wa_id === message.from);
@@ -42,7 +52,9 @@ router.post('/', async (req: Request, res: Response) => {
         };
 
         try {
+          console.log('Processing text:', incoming.text.slice(0, 120));
           await processIncomingMessage(incoming);
+          console.log('Processed OK for', incoming.from);
         } catch (err) {
           console.error('Error processing message:', err);
         }

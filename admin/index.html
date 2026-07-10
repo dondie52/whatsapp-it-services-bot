@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IT Support — Admin Dashboard</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="login-screen" class="screen">
+    <div class="login-card">
+      <h1>IT Support Admin</h1>
+      <p>Sign in to manage conversations</p>
+      <form id="login-form">
+        <input type="password" id="password" placeholder="Admin password" required>
+        <button type="submit">Sign In</button>
+      </form>
+      <p id="login-error" class="error hidden"></p>
+    </div>
+  </div>
+
+  <div id="app" class="screen hidden">
+    <header>
+      <h1>IT Support Admin</h1>
+      <button id="logout-btn" class="btn-secondary">Logout</button>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab active" data-tab="whatsapp">WhatsApp Business</button>
+      <button class="tab" data-tab="test">Test Chat</button>
+      <button class="tab" data-tab="inbox">Inbox</button>
+      <button class="tab" data-tab="leads">Leads</button>
+      <button class="tab" data-tab="faqs">FAQs</button>
+      <button class="tab" data-tab="settings">Settings</button>
+    </nav>
+
+    <main>
+      <section id="whatsapp-panel" class="panel active">
+        <div class="wa-connect wa-connect-wide">
+          <h2>WhatsApp Business Cloud API</h2>
+          <p class="wa-help">
+            Official Meta API — get a free test number in minutes, then paste your credentials below.
+          </p>
+
+          <ol class="setup-steps">
+            <li>
+              Open
+              <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener">Meta for Developers</a>
+              and create an app (type: <strong>Business</strong>).
+            </li>
+            <li>
+              In the app, click <strong>Add Product</strong> → <strong>WhatsApp</strong> → Set up.
+            </li>
+            <li>
+              Go to <strong>WhatsApp → API Setup</strong>. You will see:
+              <ul>
+                <li><strong>Temporary access token</strong> (copy it)</li>
+                <li><strong>Phone number ID</strong> (copy it)</li>
+                <li>A free test phone number from Meta</li>
+              </ul>
+            </li>
+            <li>
+              Paste them in the form below and click <strong>Save API credentials</strong>.
+            </li>
+            <li>
+              For receiving messages locally, you need a public HTTPS URL (ngrok).
+              Webhook path: <code id="webhook-path">/webhook</code>
+              · Verify token: <code id="verify-token-display">it_support_verify_token</code>
+            </li>
+          </ol>
+
+          <div id="cloud-status" class="test-banner">Cloud API: checking…</div>
+
+          <form id="cloud-api-form" class="cloud-form">
+            <label>
+              <span>Access Token</span>
+              <input type="password" id="cloud-token" placeholder="Paste temporary or permanent token" autocomplete="off">
+            </label>
+            <label>
+              <span>Phone Number ID</span>
+              <input type="text" id="cloud-phone-id" placeholder="e.g. 123456789012345">
+            </label>
+            <label>
+              <span>Verify Token</span>
+              <input type="text" id="cloud-verify" value="it_support_verify_token">
+            </label>
+            <button type="submit" class="btn-primary">Save API credentials</button>
+          </form>
+
+          <hr class="wa-divider">
+
+          <h3>Or link WhatsApp Business app (QR)</h3>
+          <p class="wa-help">
+            Alternative: WhatsApp Business → <strong>Settings → Linked devices → Link a device</strong>
+          </p>
+          <div id="wa-status" class="test-banner">Checking connection…</div>
+          <div id="wa-qr-wrap" class="wa-qr-wrap hidden">
+            <img id="wa-qr" alt="WhatsApp Business QR code">
+          </div>
+          <div class="wa-actions">
+            <button class="btn-primary" id="wa-connect-btn">Generate / Refresh QR</button>
+            <button class="btn-secondary" id="wa-logout-btn">Disconnect QR link</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="test-panel" class="panel">
+        <div class="test-banner" id="status-banner"></div>
+        <div class="test-chat-wrap">
+          <div class="chat-view" id="test-chat-view">
+            <div class="chat-header">
+              <div>
+                <strong>Simulate a customer</strong>
+                <span class="badge stage">local test</span>
+              </div>
+              <button class="btn-secondary" id="reset-test-chat">Reset Chat</button>
+            </div>
+            <div class="chat-messages" id="test-messages">
+              <p class="placeholder">Type a message below to try the bot</p>
+            </div>
+            <div class="chat-input">
+              <input type="text" id="test-input" placeholder="e.g. How much for laptop repair?">
+              <button class="btn-primary" id="test-send">Send</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="inbox-panel" class="panel">
+        <div class="split-view">
+          <div class="conversation-list" id="conversation-list"></div>
+          <div class="chat-view" id="chat-view">
+            <p class="placeholder">Select a conversation</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="leads-panel" class="panel">
+        <div class="leads-board" id="leads-board"></div>
+      </section>
+
+      <section id="faqs-panel" class="panel">
+        <div class="faqs-header">
+          <h2>FAQ Knowledge Base</h2>
+          <button id="add-faq-btn" class="btn-primary">Add FAQ</button>
+        </div>
+        <div id="faqs-list"></div>
+      </section>
+
+      <section id="settings-panel" class="panel">
+        <h2>Business Settings</h2>
+        <form id="settings-form"></form>
+      </section>
+    </main>
+  </div>
+
+  <div id="faq-modal" class="modal hidden">
+    <div class="modal-content">
+      <h3 id="faq-modal-title">Add FAQ</h3>
+      <form id="faq-form">
+        <input type="hidden" id="faq-id">
+        <label>Question <input type="text" id="faq-question" required></label>
+        <label>Answer <textarea id="faq-answer" rows="4" required></textarea></label>
+        <label>Category <input type="text" id="faq-category" value="general"></label>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" id="faq-cancel">Cancel</button>
+          <button type="submit" class="btn-primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

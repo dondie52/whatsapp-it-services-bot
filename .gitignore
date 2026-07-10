@@ -1,0 +1,8 @@
+wa_auth/
+whatsapp-cloud.json
+node_modules/
+dist/
+.env
+.env.local
+*.log
+.DS_Store

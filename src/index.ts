@@ -32,6 +32,10 @@ app.use('/api/admin', adminRouter);
 
 app.use('/admin', express.static(path.join(__dirname, '../admin')));
 
+app.get('/privacy', (_req, res) => {
+  res.sendFile(path.join(__dirname, '../admin/privacy.html'));
+});
+
 app.get('/', (_req, res) => {
   res.redirect('/admin');
 });

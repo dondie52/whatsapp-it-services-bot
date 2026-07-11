@@ -1,9 +1,11 @@
 import { config } from '../config';
 import { sendWhatsAppText } from '../whatsapp/transport';
+import { sendGmail } from '../email/gmail';
 
 export interface HandoffNotification {
   customerPhone: string;
   customerName?: string;
+  customerEmail?: string;
   reason: string;
   lastMessage: string;
   qualification: Record<string, string>;
@@ -30,7 +32,15 @@ export async function notifyOwner(notification: HandoffNotification): Promise<vo
   }
 
   if (config.owner.email) {
-    console.log(`[EMAIL to ${config.owner.email}] ${summary}`);
+    try {
+      await sendGmail({
+        to: config.owner.email,
+        subject: `Handoff: ${notification.customerName ?? notification.customerPhone}`,
+        body: summary,
+      });
+    } catch (err) {
+      console.error('Failed to notify owner via email:', err);
+    }
   }
 
   console.log('Owner notified:', summary);
@@ -39,9 +49,10 @@ export async function notifyOwner(notification: HandoffNotification): Promise<vo
 function buildSummary(n: HandoffNotification): string {
   const lines = [
     `Customer: ${n.customerName ?? 'Unknown'} (${n.customerPhone})`,
+    n.customerEmail ? `Email: ${n.customerEmail}` : '',
     `Reason: ${n.reason}`,
     `Last message: "${n.lastMessage}"`,
-  ];
+  ].filter(Boolean);
 
   if (n.qualification.device_type) {
     lines.push(`Device: ${n.qualification.device_type}`);

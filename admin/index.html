@@ -3,170 +3,235 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>IT Support — Admin Dashboard</title>
+  <title>Bokas Tech — AI Receptionist CRM</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div id="login-screen" class="screen">
     <div class="login-card">
-      <h1>IT Support Admin</h1>
-      <p>Sign in to manage conversations</p>
+      <div class="brand-mark">BT</div>
+      <h1>Bokas Tech</h1>
+      <p class="login-sub">AI Receptionist &amp; Omnichannel CRM</p>
       <form id="login-form">
-        <input type="password" id="password" placeholder="Admin password" required>
-        <button type="submit">Sign In</button>
+        <label for="login-email">Email</label>
+        <input type="email" id="login-email" value="admin@bokastech.com" autocomplete="username" required>
+        <label for="login-password">Password</label>
+        <input type="password" id="login-password" placeholder="Password" autocomplete="current-password" required>
+        <button type="submit">Sign in</button>
       </form>
       <p id="login-error" class="error hidden"></p>
     </div>
   </div>
 
   <div id="app" class="screen hidden">
-    <header>
-      <h1>IT Support Admin</h1>
-      <button id="logout-btn" class="btn-secondary">Logout</button>
-    </header>
-
-    <nav class="tabs">
-      <button class="tab active" data-tab="whatsapp">WhatsApp Business</button>
-      <button class="tab" data-tab="test">Test Chat</button>
-      <button class="tab" data-tab="inbox">Inbox</button>
-      <button class="tab" data-tab="leads">Leads</button>
-      <button class="tab" data-tab="faqs">FAQs</button>
-      <button class="tab" data-tab="settings">Settings</button>
-    </nav>
-
-    <main>
-      <section id="whatsapp-panel" class="panel active">
-        <div class="wa-connect wa-connect-wide">
-          <h2>WhatsApp Business Cloud API</h2>
-          <p class="wa-help">
-            Official Meta API — get a free test number in minutes, then paste your credentials below.
-          </p>
-
-          <ol class="setup-steps">
-            <li>
-              Open
-              <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener">Meta for Developers</a>
-              and create an app (type: <strong>Business</strong>).
-            </li>
-            <li>
-              In the app, click <strong>Add Product</strong> → <strong>WhatsApp</strong> → Set up.
-            </li>
-            <li>
-              Go to <strong>WhatsApp → API Setup</strong>. You will see:
-              <ul>
-                <li><strong>Temporary access token</strong> (copy it)</li>
-                <li><strong>Phone number ID</strong> (copy it)</li>
-                <li>A free test phone number from Meta</li>
-              </ul>
-            </li>
-            <li>
-              Paste them in the form below and click <strong>Save API credentials</strong>.
-            </li>
-            <li>
-              For receiving messages locally, you need a public HTTPS URL (ngrok).
-              Webhook path: <code id="webhook-path">/webhook</code>
-              · Verify token: <code id="verify-token-display">it_support_verify_token</code>
-            </li>
-          </ol>
-
-          <div id="cloud-status" class="test-banner">Cloud API: checking…</div>
-
-          <form id="cloud-api-form" class="cloud-form">
-            <label>
-              <span>Access Token</span>
-              <input type="password" id="cloud-token" placeholder="Paste temporary or permanent token" autocomplete="off">
-            </label>
-            <label>
-              <span>Phone Number ID</span>
-              <input type="text" id="cloud-phone-id" placeholder="e.g. 123456789012345">
-            </label>
-            <label>
-              <span>Verify Token</span>
-              <input type="text" id="cloud-verify" value="it_support_verify_token">
-            </label>
-            <button type="submit" class="btn-primary">Save API credentials</button>
-          </form>
-
-          <hr class="wa-divider">
-
-          <h3>Or link WhatsApp Business app (QR)</h3>
-          <p class="wa-help">
-            Alternative: WhatsApp Business → <strong>Settings → Linked devices → Link a device</strong>
-          </p>
-          <div id="wa-status" class="test-banner">Checking connection…</div>
-          <div id="wa-qr-wrap" class="wa-qr-wrap hidden">
-            <img id="wa-qr" alt="WhatsApp Business QR code">
-          </div>
-          <div class="wa-actions">
-            <button class="btn-primary" id="wa-connect-btn">Generate / Refresh QR</button>
-            <button class="btn-secondary" id="wa-logout-btn">Disconnect QR link</button>
-          </div>
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span class="brand-mark sm">BT</span>
+        <div>
+          <strong>Bokas Tech</strong>
+          <small>Work platform</small>
         </div>
-      </section>
+      </div>
+      <nav class="nav" id="main-nav">
+        <button class="nav-item active" data-section="inbox">Inbox</button>
+        <button class="nav-item" data-section="contacts">Contacts</button>
+        <button class="nav-item" data-section="tasks">Tasks</button>
+        <button class="nav-item" data-section="appointments">Appointments</button>
+        <button class="nav-item" data-section="tickets">Tickets</button>
+        <button class="nav-item" data-section="knowledge">Knowledge Base</button>
+        <button class="nav-item" data-section="automations">Automations</button>
+        <button class="nav-item" data-section="team">Team</button>
+        <button class="nav-item" data-section="reports">Reports</button>
+        <button class="nav-item" data-section="integrations">Integrations</button>
+        <button class="nav-item" data-section="settings">Settings</button>
+        <button class="nav-item" data-section="webchat">Web channel</button>
+      </nav>
+      <div class="sidebar-footer">
+        <div id="user-chip" class="user-chip"></div>
+        <button id="logout-btn" class="btn-ghost">Sign out</button>
+      </div>
+    </aside>
 
-      <section id="test-panel" class="panel">
-        <div class="test-banner" id="status-banner"></div>
-        <div class="test-chat-wrap">
-          <div class="chat-view" id="test-chat-view">
-            <div class="chat-header">
-              <div>
-                <strong>Simulate a customer</strong>
-                <span class="badge stage">local test</span>
+    <div class="workspace">
+      <header class="topbar">
+        <h2 id="section-title">Inbox</h2>
+        <div id="toast" class="toast hidden"></div>
+        <div id="status-pills" class="status-pills"></div>
+      </header>
+
+      <main>
+        <!-- INBOX -->
+        <section id="section-inbox" class="section active">
+          <div class="inbox-layout">
+            <div class="inbox-left">
+              <input type="search" id="inbox-search" placeholder="Search conversations…" class="search">
+              <div class="filter-group" id="inbox-filters">
+                <button class="filter active" data-filter="all">All</button>
+                <button class="filter" data-filter="channel:whatsapp">WhatsApp</button>
+                <button class="filter" data-filter="channel:email">Email</button>
+                <button class="filter" data-filter="channel:platform">Web</button>
+                <button class="filter" data-filter="unread">Unread</button>
+                <button class="filter" data-filter="unassigned">Unassigned</button>
+                <button class="filter" data-filter="assigned_to_me">Assigned to me</button>
+                <button class="filter" data-filter="handling:ai">AI handling</button>
+                <button class="filter" data-filter="handling:human">Human handling</button>
+                <button class="filter" data-filter="status:open">Open</button>
+                <button class="filter" data-filter="status:pending">Pending</button>
+                <button class="filter" data-filter="status:closed">Closed</button>
               </div>
-              <button class="btn-secondary" id="reset-test-chat">Reset Chat</button>
+              <div id="conversation-list" class="conversation-list">
+                <div class="empty">Loading inbox…</div>
+              </div>
             </div>
-            <div class="chat-messages" id="test-messages">
-              <p class="placeholder">Type a message below to try the bot</p>
+            <div class="inbox-middle">
+              <div id="thread-header" class="thread-header hidden"></div>
+              <div id="message-thread" class="message-thread">
+                <div class="empty">Select a conversation</div>
+              </div>
+              <div id="composer" class="composer hidden">
+                <textarea id="composer-input" rows="2" placeholder="Write a reply…"></textarea>
+                <div class="composer-actions">
+                  <button type="button" id="btn-internal-note" class="btn-secondary">Internal note</button>
+                  <button type="button" id="btn-suggest" class="btn-secondary">AI suggest</button>
+                  <button type="button" id="btn-send" class="btn-primary">Send</button>
+                </div>
+              </div>
             </div>
-            <div class="chat-input">
-              <input type="text" id="test-input" placeholder="e.g. How much for laptop repair?">
-              <button class="btn-primary" id="test-send">Send</button>
+            <div class="inbox-right" id="contact-panel">
+              <div class="empty">Contact details appear here</div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section id="inbox-panel" class="panel">
-        <div class="split-view">
-          <div class="conversation-list" id="conversation-list"></div>
-          <div class="chat-view" id="chat-view">
-            <p class="placeholder">Select a conversation</p>
+        <!-- CONTACTS -->
+        <section id="section-contacts" class="section">
+          <div class="toolbar">
+            <input type="search" id="contacts-search" placeholder="Search contacts…" class="search">
+            <button id="btn-new-contact" class="btn-primary">New contact</button>
           </div>
-        </div>
-      </section>
+          <div id="contacts-table" class="data-list"></div>
+        </section>
 
-      <section id="leads-panel" class="panel">
-        <div class="leads-board" id="leads-board"></div>
-      </section>
+        <!-- TASKS -->
+        <section id="section-tasks" class="section">
+          <div class="toolbar">
+            <button id="btn-new-task" class="btn-primary">New task</button>
+          </div>
+          <div id="tasks-list" class="data-list"></div>
+        </section>
 
-      <section id="faqs-panel" class="panel">
-        <div class="faqs-header">
-          <h2>FAQ Knowledge Base</h2>
-          <button id="add-faq-btn" class="btn-primary">Add FAQ</button>
-        </div>
-        <div id="faqs-list"></div>
-      </section>
+        <!-- APPOINTMENTS -->
+        <section id="section-appointments" class="section">
+          <div id="appointments-list" class="data-list"></div>
+        </section>
 
-      <section id="settings-panel" class="panel">
-        <h2>Business Settings</h2>
-        <form id="settings-form"></form>
-      </section>
-    </main>
+        <!-- TICKETS -->
+        <section id="section-tickets" class="section">
+          <div class="toolbar">
+            <button id="btn-new-ticket" class="btn-primary">New ticket</button>
+          </div>
+          <div id="tickets-list" class="data-list"></div>
+        </section>
+
+        <!-- KNOWLEDGE -->
+        <section id="section-knowledge" class="section">
+          <div class="toolbar">
+            <button id="btn-new-kb" class="btn-primary">New article</button>
+          </div>
+          <div id="knowledge-list" class="data-list"></div>
+        </section>
+
+        <!-- AUTOMATIONS -->
+        <section id="section-automations" class="section">
+          <div id="automations-list" class="data-list">
+            <div class="empty">No automation rules yet. Rules will appear here when configured.</div>
+          </div>
+        </section>
+
+        <!-- TEAM -->
+        <section id="section-team" class="section">
+          <div class="toolbar">
+            <button id="btn-new-member" class="btn-primary">Invite member</button>
+          </div>
+          <div id="team-list" class="data-list"></div>
+        </section>
+
+        <!-- REPORTS -->
+        <section id="section-reports" class="section">
+          <div id="reports-grid" class="reports-grid"></div>
+        </section>
+
+        <!-- INTEGRATIONS -->
+        <section id="section-integrations" class="section">
+          <div class="stack">
+            <div class="panel-block">
+              <h3>WhatsApp</h3>
+              <div id="wa-status" class="muted">Loading…</div>
+              <div class="row-actions">
+                <button id="btn-wa-connect" class="btn-secondary">Connect / refresh QR</button>
+                <button id="btn-wa-logout" class="btn-ghost">Disconnect Baileys</button>
+              </div>
+              <div id="wa-qr" class="qr-box hidden"></div>
+              <form id="wa-cloud-form" class="form-grid">
+                <label>Cloud API token<input id="wa-token" type="password"></label>
+                <label>Phone number ID<input id="wa-phone-id"></label>
+                <label>Verify token<input id="wa-verify" value="bokas_tech_verify_token"></label>
+                <button type="submit" class="btn-primary">Save Cloud API</button>
+              </form>
+            </div>
+            <div class="panel-block">
+              <h3>Email &amp; Calendar (Google)</h3>
+              <div id="google-status" class="muted">Loading…</div>
+              <div class="row-actions">
+                <button id="btn-google-connect" class="btn-secondary">Connect Google</button>
+                <button id="btn-google-disconnect" class="btn-ghost">Disconnect</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SETTINGS -->
+        <section id="section-settings" class="section">
+          <form id="settings-form" class="form-grid panel-block">
+            <h3>Bokas Tech business settings</h3>
+            <label>Business name<input name="business_name" id="cfg-business_name"></label>
+            <label>AI receptionist name<input name="ai_receptionist_name" id="cfg-ai_receptionist_name"></label>
+            <label>Greeting<textarea name="greeting" id="cfg-greeting" rows="3"></textarea></label>
+            <label>Business hours<input name="business_hours" id="cfg-business_hours"></label>
+            <label>Service area<input name="service_area" id="cfg-service_area"></label>
+            <label>Timezone<input name="timezone" id="cfg-timezone"></label>
+            <label>Handoff keywords<input name="handoff_keywords" id="cfg-handoff_keywords"></label>
+            <button type="submit" class="btn-primary">Save settings</button>
+          </form>
+        </section>
+
+        <!-- WEB CHANNEL -->
+        <section id="section-webchat" class="section">
+          <div class="panel-block">
+            <h3>Internal web platform channel</h3>
+            <p class="muted">Simulate a customer message on the authenticated Bokas Tech web channel.</p>
+            <div id="webchat-thread" class="message-thread short"></div>
+            <div class="composer">
+              <textarea id="webchat-input" rows="2" placeholder="Customer message…"></textarea>
+              <div class="composer-actions">
+                <button type="button" id="btn-webchat-reset" class="btn-secondary">Reset</button>
+                <button type="button" id="btn-webchat-send" class="btn-primary">Send</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
   </div>
 
-  <div id="faq-modal" class="modal hidden">
-    <div class="modal-content">
-      <h3 id="faq-modal-title">Add FAQ</h3>
-      <form id="faq-form">
-        <input type="hidden" id="faq-id">
-        <label>Question <input type="text" id="faq-question" required></label>
-        <label>Answer <textarea id="faq-answer" rows="4" required></textarea></label>
-        <label>Category <input type="text" id="faq-category" value="general"></label>
-        <div class="modal-actions">
-          <button type="button" class="btn-secondary" id="faq-cancel">Cancel</button>
-          <button type="submit" class="btn-primary">Save</button>
-        </div>
-      </form>
+  <div id="modal" class="modal hidden">
+    <div class="modal-card">
+      <h3 id="modal-title">Dialog</h3>
+      <div id="modal-body"></div>
+      <div class="modal-actions">
+        <button type="button" id="modal-cancel" class="btn-secondary">Cancel</button>
+        <button type="button" id="modal-confirm" class="btn-primary">Save</button>
+      </div>
     </div>
   </div>
 

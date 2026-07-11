@@ -1,448 +1,652 @@
 const API = '/api/admin';
 
-let currentConversationId = null;
-let refreshInterval = null;
+let currentUser = null;
+let selectedConversationId = null;
+let inboxFilter = 'all';
+let pollTimer = null;
+let modalResolver = null;
 
-async function api(path, options = {}) {
+async function api(path, opts = {}) {
   const res = await fetch(`${API}${path}`, {
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...options.headers },
-    ...options,
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    ...opts,
   });
   if (res.status === 401) {
     showLogin();
     throw new Error('Unauthorized');
   }
-  return res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
 }
 
+function $(id) { return document.getElementById(id); }
 function showLogin() {
-  document.getElementById('login-screen').classList.remove('hidden');
-  document.getElementById('app').classList.add('hidden');
-  if (refreshInterval) clearInterval(refreshInterval);
+  $('login-screen').classList.remove('hidden');
+  $('app').classList.add('hidden');
+  if (pollTimer) clearInterval(pollTimer);
 }
-
 function showApp() {
-  document.getElementById('login-screen').classList.add('hidden');
-  document.getElementById('app').classList.remove('hidden');
-  loadWhatsAppStatus();
-  loadStatus();
-  refreshInterval = setInterval(() => {
-    const activeTab = document.querySelector('.tab.active')?.dataset.tab;
-    if (activeTab === 'whatsapp') loadWhatsAppStatus();
-    if (activeTab === 'inbox') loadInbox();
-    if (activeTab === 'leads') loadLeads();
-  }, 3000);
+  $('login-screen').classList.add('hidden');
+  $('app').classList.remove('hidden');
 }
 
-document.getElementById('login-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const password = document.getElementById('password').value;
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  setTimeout(() => el.classList.add('hidden'), 2800);
+}
+
+function channelBadge(channel) {
+  const map = { whatsapp: ['wa', 'WhatsApp'], email: ['email', 'Email'], platform: ['web', 'Web'] };
+  const [cls, label] = map[channel] || ['', channel];
+  return `<span class="badge ${cls}">${label}</span>`;
+}
+
+function modeBadge(mode) {
+  const m = mode || 'ai';
+  return `<span class="badge ${m === 'ai' ? 'ai' : 'human'}">${m}</span>`;
+}
+
+function fmtTime(d) {
+  if (!d) return '';
+  const dt = new Date(d);
+  return dt.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+/* Navigation */
+document.querySelectorAll('.nav-item').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.nav-item').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.section').forEach((s) => s.classList.remove('active'));
+    btn.classList.add('active');
+    const section = btn.dataset.section;
+    $(`section-${section}`).classList.add('active');
+    $('section-title').textContent = btn.textContent;
+    loadSection(section);
+  });
+});
+
+async function loadSection(section) {
   try {
-    const res = await fetch(`${API}/login`, {
+    if (section === 'inbox') await loadInbox();
+    if (section === 'contacts') await loadContacts();
+    if (section === 'tasks') await loadTasks();
+    if (section === 'appointments') await loadAppointments();
+    if (section === 'tickets') await loadTickets();
+    if (section === 'knowledge') await loadKnowledge();
+    if (section === 'automations') await loadAutomations();
+    if (section === 'team') await loadTeam();
+    if (section === 'reports') await loadReports();
+    if (section === 'integrations') await loadIntegrations();
+    if (section === 'settings') await loadSettings();
+    if (section === 'webchat') await loadWebChat();
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+/* Auth */
+$('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('login-error').classList.add('hidden');
+  try {
+    const data = await api('/login', {
       method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({
+        email: $('login-email').value,
+        password: $('login-password').value,
+      }),
     });
-    if (res.ok) {
-      showApp();
-    } else {
-      document.getElementById('login-error').textContent = 'Invalid password';
-      document.getElementById('login-error').classList.remove('hidden');
-    }
-  } catch {
-    document.getElementById('login-error').textContent = 'Connection error';
-    document.getElementById('login-error').classList.remove('hidden');
+    currentUser = data.user;
+    bootApp();
+  } catch (err) {
+    $('login-error').textContent = err.message;
+    $('login-error').classList.remove('hidden');
   }
 });
 
-document.getElementById('logout-btn').addEventListener('click', async () => {
+$('logout-btn').addEventListener('click', async () => {
   await api('/logout', { method: 'POST' });
   showLogin();
 });
 
-document.querySelectorAll('.tab').forEach((tab) => {
-  tab.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
-    document.querySelectorAll('.panel').forEach((p) => p.classList.remove('active'));
-    tab.classList.add('active');
-    document.getElementById(`${tab.dataset.tab}-panel`).classList.add('active');
-
-    if (tab.dataset.tab === 'whatsapp') loadWhatsAppStatus();
-    if (tab.dataset.tab === 'test') loadTestChat();
-    if (tab.dataset.tab === 'inbox') loadInbox();
-    if (tab.dataset.tab === 'leads') loadLeads();
-    if (tab.dataset.tab === 'faqs') loadFaqs();
-    if (tab.dataset.tab === 'settings') loadSettings();
-  });
-});
-
-async function loadWhatsAppStatus() {
-  try {
-    const s = await api('/whatsapp');
-    const statusEl = document.getElementById('wa-status');
-    const qrWrap = document.getElementById('wa-qr-wrap');
-    const qrImg = document.getElementById('wa-qr');
-    const cloudStatus = document.getElementById('cloud-status');
-
-    if (s.cloud) {
-      const vt = document.getElementById('verify-token-display');
-      const vi = document.getElementById('cloud-verify');
-      if (vt) vt.textContent = s.cloud.verifyToken || 'it_support_verify_token';
-      if (vi && !vi.dataset.touched) vi.value = s.cloud.verifyToken || 'it_support_verify_token';
-      if (cloudStatus) {
-        cloudStatus.textContent = s.cloud.configured
-          ? `Cloud API ready (Phone Number ID: ${s.cloud.phoneNumberId})`
-          : 'Cloud API not configured yet — follow the steps and paste your token + Phone Number ID';
-      }
+async function bootApp() {
+  showApp();
+  $('user-chip').textContent = `${currentUser.display_name} · ${currentUser.role}`;
+  await refreshStatus();
+  await loadInbox();
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    const active = document.querySelector('.nav-item.active')?.dataset.section;
+    if (active === 'inbox') {
+      await loadInbox(true);
+      if (selectedConversationId) await openConversation(selectedConversationId, true);
     }
-
-    if (s.connected) {
-      statusEl.textContent = `QR link connected (${s.phone || 'linked'}). Keep this PC on.`;
-      qrWrap.classList.add('hidden');
-    } else if (s.status === 'qr' && s.qr) {
-      statusEl.textContent = 'Scan with WhatsApp Business → Settings → Linked devices → Link a device';
-      qrImg.src = s.qr;
-      qrWrap.classList.remove('hidden');
-    } else if (s.status === 'connecting') {
-      statusEl.textContent = 'Connecting… waiting for QR…';
-      qrWrap.classList.add('hidden');
-    } else {
-      statusEl.textContent = 'QR link not connected (optional if you use Cloud API).';
-      qrWrap.classList.add('hidden');
-    }
-  } catch {
-    document.getElementById('wa-status').textContent = 'Could not load WhatsApp status';
-  }
+    await refreshStatus();
+  }, 4000);
 }
 
-document.getElementById('cloud-api-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const token = document.getElementById('cloud-token').value.trim();
-  const phoneNumberId = document.getElementById('cloud-phone-id').value.trim();
-  const verifyToken = document.getElementById('cloud-verify').value.trim();
-  if (!token || !phoneNumberId) {
-    alert('Paste both Access Token and Phone Number ID from Meta API Setup');
-    return;
-  }
-  await api('/whatsapp/cloud', {
-    method: 'POST',
-    body: JSON.stringify({ token, phoneNumberId, verifyToken }),
-  });
-  document.getElementById('cloud-token').value = '';
-  alert('Cloud API credentials saved!');
-  loadWhatsAppStatus();
-});
-
-document.getElementById('cloud-verify').addEventListener('input', () => {
-  document.getElementById('cloud-verify').dataset.touched = '1';
-});
-
-document.getElementById('wa-connect-btn').addEventListener('click', async () => {
-  document.getElementById('wa-status').textContent = 'Starting connection…';
-  await api('/whatsapp/connect', { method: 'POST', body: '{}' });
-  for (let i = 0; i < 8; i++) {
-    await new Promise((r) => setTimeout(r, 1000));
-    await loadWhatsAppStatus();
-    const s = await api('/whatsapp');
-    if (s.qr || s.connected) break;
-  }
-});
-
-document.getElementById('wa-logout-btn').addEventListener('click', async () => {
-  if (!confirm('Disconnect WhatsApp from this bot?')) return;
-  await api('/whatsapp/logout', { method: 'POST', body: '{}' });
-  loadWhatsAppStatus();
-});
-
-async function loadStatus() {
+async function refreshStatus() {
   try {
     const s = await api('/status');
-    const banner = document.getElementById('status-banner');
-    const aiLabel = s.ai === 'gemini' ? 'Google Gemini (free)' : 'FAQ keyword matching (no AI key)';
-    const wa = s.whatsappLink;
-    const waLabel = wa?.connected
-      ? `WhatsApp Business connected (${wa.phone || 'linked'})`
-      : wa?.status === 'qr'
-        ? 'WhatsApp Business: scan QR'
-        : 'WhatsApp Business not connected';
-    const dbLabel = s.database === 'postgres' ? 'PostgreSQL' : 'In-memory (demo)';
-    banner.textContent = `AI: ${aiLabel} · ${waLabel} · Storage: ${dbLabel}`;
-  } catch {
-    // ignore
-  }
+    $('status-pills').innerHTML = `
+      <span class="pill ${s.ai === 'gemini' ? 'ok' : ''}">AI: ${s.ai}</span>
+      <span class="pill ${s.whatsapp ? 'ok' : ''}">WhatsApp</span>
+      <span class="pill ${s.google?.connected ? 'ok' : ''}">Google</span>
+      <span class="pill">${s.database === 'memory' ? 'Demo DB' : 'Postgres'}</span>
+    `;
+  } catch { /* ignore */ }
 }
 
-function renderTestMessages(messages) {
-  const el = document.getElementById('test-messages');
-  if (!messages?.length) {
-    el.innerHTML = '<p class="placeholder">Type a message below to try the bot</p>';
+/* Inbox */
+$('inbox-filters').addEventListener('click', (e) => {
+  const btn = e.target.closest('.filter');
+  if (!btn) return;
+  document.querySelectorAll('#inbox-filters .filter').forEach((b) => b.classList.remove('active'));
+  btn.classList.add('active');
+  inboxFilter = btn.dataset.filter;
+  loadInbox();
+});
+
+let searchDebounce;
+$('inbox-search').addEventListener('input', () => {
+  clearTimeout(searchDebounce);
+  searchDebounce = setTimeout(() => loadInbox(), 250);
+});
+
+function inboxQuery() {
+  const params = new URLSearchParams();
+  const q = $('inbox-search').value.trim();
+  if (q) params.set('q', q);
+  if (inboxFilter.startsWith('channel:')) params.set('channel', inboxFilter.split(':')[1]);
+  if (inboxFilter.startsWith('handling:')) params.set('handling_mode', inboxFilter.split(':')[1]);
+  if (inboxFilter.startsWith('status:')) params.set('status', inboxFilter.split(':')[1]);
+  if (inboxFilter === 'unread') params.set('unread', '1');
+  if (inboxFilter === 'unassigned') params.set('unassigned', '1');
+  if (inboxFilter === 'assigned_to_me') params.set('assigned_to_me', '1');
+  const qs = params.toString();
+  return qs ? `?${qs}` : '';
+}
+
+async function loadInbox(silent = false) {
+  const list = $('conversation-list');
+  if (!silent) list.innerHTML = '<div class="empty">Loading…</div>';
+  const conversations = await api(`/conversations${inboxQuery()}`);
+  if (!conversations.length) {
+    list.innerHTML = '<div class="empty">No conversations match these filters</div>';
     return;
   }
-  el.innerHTML = messages.map((m) => `
-    <div class="message ${m.direction}">
-      ${escapeHtml(m.content)}
-      <div class="time">${formatTime(m.created_at)}</div>
-    </div>
-  `).join('');
-  el.scrollTop = el.scrollHeight;
-}
-
-async function loadTestChat() {
-  loadStatus();
-  try {
-    const data = await api('/test-chat');
-    renderTestMessages(data.messages);
-  } catch {
-    renderTestMessages([]);
-  }
-}
-
-async function sendTestMessage() {
-  const input = document.getElementById('test-input');
-  const text = input.value.trim();
-  if (!text) return;
-  input.value = '';
-  input.disabled = true;
-  try {
-    const data = await api('/test-chat', {
-      method: 'POST',
-      body: JSON.stringify({ message: text }),
-    });
-    renderTestMessages(data.messages);
-  } catch {
-    alert('Failed to send — is the server running?');
-  } finally {
-    input.disabled = false;
-    input.focus();
-  }
-}
-
-document.getElementById('test-send').addEventListener('click', sendTestMessage);
-document.getElementById('test-input').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') sendTestMessage();
-});
-document.getElementById('reset-test-chat').addEventListener('click', async () => {
-  await api('/test-chat', { method: 'POST', body: JSON.stringify({ reset: true }) });
-  renderTestMessages([]);
-});
-
-async function loadInbox() {
-  const conversations = await api('/conversations');
-  const list = document.getElementById('conversation-list');
-  list.innerHTML = conversations.map((c) => `
-    <div class="conv-item ${c.id === currentConversationId ? 'active' : ''}" data-id="${c.id}">
-      <div class="phone">${c.customer_name || c.phone}</div>
-      <div class="preview">${c.last_message || 'No messages'}</div>
-      <div class="meta">
-        <span class="badge stage">${c.stage}</span>
-        ${c.bot_paused ? '<span class="badge paused">Paused</span>' : ''}
-        ${c.stage === 'handoff' ? '<span class="badge handoff">Handoff</span>' : ''}
-      </div>
-    </div>
-  `).join('');
-
-  list.querySelectorAll('.conv-item').forEach((item) => {
-    item.addEventListener('click', () => openConversation(parseInt(item.dataset.id)));
-  });
-}
-
-async function openConversation(id) {
-  currentConversationId = id;
-  const data = await api(`/conversations/${id}`);
-  const { conversation, messages } = data;
-
-  document.querySelectorAll('.conv-item').forEach((el) => {
-    el.classList.toggle('active', parseInt(el.dataset.id) === id);
-  });
-
-  const chatView = document.getElementById('chat-view');
-  chatView.innerHTML = `
-    <div class="chat-header">
-      <div>
-        <strong>${conversation.customer_name || conversation.phone}</strong>
-        <span class="badge stage">${conversation.stage}</span>
-      </div>
-      <button class="btn-secondary" id="toggle-pause">
-        ${conversation.bot_paused ? 'Resume Bot' : 'Take Over'}
-      </button>
-    </div>
-    <div class="chat-messages" id="chat-messages">
-      ${messages.map((m) => `
-        <div class="message ${m.direction}">
-          ${escapeHtml(m.content)}
-          <div class="time">${formatTime(m.created_at)}</div>
+  list.innerHTML = conversations.map((c) => {
+    const mode = c.handling_mode || (c.bot_paused ? 'human' : 'ai');
+    const unread = c.unread_count > 0 ? `<span class="unread-dot">${c.unread_count}</span>` : '';
+    return `
+      <div class="conv-item ${c.id === selectedConversationId ? 'active' : ''}" data-id="${c.id}">
+        <div class="top">
+          <span class="name">${escapeHtml(c.customer_name || c.phone || c.email || 'Unknown')}</span>
+          ${unread}
         </div>
-      `).join('')}
-    </div>
-    <div class="chat-input">
-      <input type="text" id="reply-input" placeholder="Type a reply..." ${conversation.bot_paused ? '' : 'disabled'}>
-      <button class="btn-primary" id="send-reply" ${conversation.bot_paused ? '' : 'disabled'}>Send</button>
-    </div>
-  `;
-
-  const msgs = document.getElementById('chat-messages');
-  msgs.scrollTop = msgs.scrollHeight;
-
-  document.getElementById('toggle-pause').addEventListener('click', async () => {
-    await api(`/conversations/${id}/pause`, {
-      method: 'POST',
-      body: JSON.stringify({ paused: !conversation.bot_paused }),
-    });
-    openConversation(id);
-    loadInbox();
-  });
-
-  const sendReply = async () => {
-    const input = document.getElementById('reply-input');
-    const text = input.value.trim();
-    if (!text) return;
-    await api(`/conversations/${id}/reply`, {
-      method: 'POST',
-      body: JSON.stringify({ message: text }),
-    });
-    input.value = '';
-    openConversation(id);
-  };
-
-  document.getElementById('send-reply').addEventListener('click', sendReply);
-  document.getElementById('reply-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') sendReply();
+        <div class="meta">
+          ${channelBadge(c.channel)} ${modeBadge(mode)}
+          <span>${fmtTime(c.last_message_at || c.updated_at)}</span>
+        </div>
+        <div class="preview">${escapeHtml(c.last_message || '—')}</div>
+        <div class="meta">${escapeHtml(c.phone || c.email || c.external_id || '')} · ${c.status || 'open'}</div>
+      </div>`;
+  }).join('');
+  list.querySelectorAll('.conv-item').forEach((el) => {
+    el.addEventListener('click', () => openConversation(Number(el.dataset.id)));
   });
 }
 
-async function loadLeads() {
-  const leads = await api('/leads');
-  const board = document.getElementById('leads-board');
-  if (!leads.length) {
-    board.innerHTML = '<p class="placeholder">No leads yet</p>';
+async function openConversation(id, silent = false) {
+  selectedConversationId = id;
+  const data = await api(`/conversations/${id}`);
+  const { conversation: c, messages, notes, contact } = data;
+  const mode = c.handling_mode || (c.bot_paused ? 'human' : 'ai');
+
+  $('thread-header').classList.remove('hidden');
+  $('thread-header').innerHTML = `
+    <div>
+      <strong>${escapeHtml(c.customer_name || contact?.display_name || 'Conversation')}</strong>
+      ${channelBadge(c.channel)} ${modeBadge(mode)}
+    </div>
+    <div class="row-actions">
+      ${mode === 'ai'
+        ? `<button class="btn-secondary" id="btn-takeover">Take over</button>`
+        : `<button class="btn-secondary" id="btn-return-ai">Return to AI</button>`}
+      <select id="status-select">
+        <option value="open" ${c.status === 'open' ? 'selected' : ''}>Open</option>
+        <option value="pending" ${c.status === 'pending' ? 'selected' : ''}>Pending</option>
+        <option value="closed" ${c.status === 'closed' ? 'selected' : ''}>Closed</option>
+      </select>
+    </div>`;
+
+  $('btn-takeover')?.addEventListener('click', async () => {
+    await api(`/conversations/${id}/takeover`, { method: 'POST', body: '{}' });
+    toast('You took over this conversation');
+    openConversation(id);
+  });
+  $('btn-return-ai')?.addEventListener('click', async () => {
+    await api(`/conversations/${id}/return-ai`, { method: 'POST', body: '{}' });
+    toast('Returned to AI');
+    openConversation(id);
+  });
+  $('status-select')?.addEventListener('change', async (e) => {
+    await api(`/conversations/${id}/status`, {
+      method: 'POST',
+      body: JSON.stringify({ status: e.target.value }),
+    });
+  });
+
+  const thread = $('message-thread');
+  thread.innerHTML = messages.map((m) => {
+    const who = m.sender_type === 'ai' ? 'AI' : m.sender_type === 'human' ? 'Staff' : m.direction === 'inbound' ? 'Contact' : 'Out';
+    return `<div class="bubble ${m.direction === 'outbound' ? 'outbound' : ''} ${m.sender_type === 'system' ? 'system' : ''}">
+      ${escapeHtml(m.content)}
+      <span class="stamp">${who} · ${fmtTime(m.created_at)} · ${m.delivery_status || ''} ${m.is_ai ? '· AI' : ''}</span>
+    </div>`;
+  }).join('') || '<div class="empty">No messages yet</div>';
+
+  if (notes?.length) {
+    notes.forEach((n) => {
+      thread.innerHTML += `<div class="bubble system">Note: ${escapeHtml(n.body)} <span class="stamp">${fmtTime(n.created_at)}</span></div>`;
+    });
+  }
+  thread.scrollTop = thread.scrollHeight;
+
+  $('composer').classList.remove('hidden');
+
+  const panel = $('contact-panel');
+  panel.innerHTML = `
+    <div class="detail-block">
+      <h4>Contact</h4>
+      <div class="detail-row"><span>Name</span><span>${escapeHtml(contact?.display_name || c.customer_name || '—')}</span></div>
+      <div class="detail-row"><span>Phone</span><span>${escapeHtml(contact?.primary_phone || c.phone || '—')}</span></div>
+      <div class="detail-row"><span>Email</span><span>${escapeHtml(contact?.primary_email || c.email || '—')}</span></div>
+      <div class="detail-row"><span>Company</span><span>${escapeHtml(contact?.company || '—')}</span></div>
+    </div>
+    <div class="detail-block">
+      <h4>Conversation</h4>
+      <div class="detail-row"><span>Status</span><span>${c.status || 'open'}</span></div>
+      <div class="detail-row"><span>Handling</span><span>${mode}</span></div>
+      <div class="detail-row"><span>Assignee</span><span>${c.assignee_id || 'Unassigned'}</span></div>
+      <div class="detail-row"><span>Channel</span><span>${c.channel}</span></div>
+    </div>
+    <div class="detail-block">
+      <h4>Linked records</h4>
+      <p class="muted">Appointments, tasks, and tickets for this contact appear in their sections. Last contacted: ${fmtTime(contact?.last_contacted_at)}</p>
+    </div>`;
+
+  if (!silent) {
+    document.querySelectorAll('.conv-item').forEach((el) => {
+      el.classList.toggle('active', Number(el.dataset.id) === id);
+    });
+  }
+}
+
+$('btn-send').addEventListener('click', async () => {
+  if (!selectedConversationId) return;
+  const message = $('composer-input').value.trim();
+  if (!message) return;
+  await api(`/conversations/${selectedConversationId}/reply`, {
+    method: 'POST',
+    body: JSON.stringify({ message }),
+  });
+  $('composer-input').value = '';
+  openConversation(selectedConversationId);
+});
+
+$('btn-internal-note').addEventListener('click', async () => {
+  if (!selectedConversationId) return;
+  const message = $('composer-input').value.trim();
+  if (!message) return;
+  await api(`/conversations/${selectedConversationId}/reply`, {
+    method: 'POST',
+    body: JSON.stringify({ message, internal: true }),
+  });
+  $('composer-input').value = '';
+  toast('Internal note saved');
+  openConversation(selectedConversationId);
+});
+
+$('btn-suggest').addEventListener('click', async () => {
+  if (!selectedConversationId) return;
+  const data = await api(`/conversations/${selectedConversationId}/suggest`, { method: 'POST', body: '{}' });
+  $('composer-input').value = data.suggestion || '';
+});
+
+/* Contacts */
+async function loadContacts() {
+  const q = $('contacts-search').value.trim();
+  const contacts = await api(`/contacts${q ? `?q=${encodeURIComponent(q)}` : ''}`);
+  const el = $('contacts-table');
+  if (!contacts.length) {
+    el.innerHTML = '<div class="empty">No contacts yet</div>';
     return;
   }
-  board.innerHTML = leads.map((l) => `
-    <div class="lead-card status-${l.status}">
-      <h3>${l.customer_name || l.phone}</h3>
-      <p><strong>Device:</strong> ${l.device_type || '—'}</p>
-      <p><strong>Issue:</strong> ${l.issue_description || '—'}</p>
-      <p><strong>Urgency:</strong> ${l.urgency || '—'}</p>
-      <p><strong>Preferred:</strong> ${l.preferred_time || '—'}</p>
-      <p><strong>Status:</strong> ${l.status}</p>
-      <div class="actions">
-        ${l.status === 'new' ? `<button class="btn-primary" onclick="updateLead(${l.id}, 'contacted')">Mark Contacted</button>` : ''}
-        ${l.status !== 'closed' ? `<button class="btn-secondary" onclick="updateLead(${l.id}, 'closed')">Close</button>` : ''}
+  el.innerHTML = contacts.map((c) => `
+    <div class="data-row">
+      <div>
+        <strong>${escapeHtml(c.display_name || 'Unnamed')}</strong>
+        <div class="muted">${escapeHtml(c.primary_phone || '')} ${escapeHtml(c.primary_email || '')}</div>
       </div>
-    </div>
-  `).join('');
+      <span class="muted">${escapeHtml(c.company || '')}</span>
+    </div>`).join('');
 }
 
-window.updateLead = async (id, status) => {
-  await api(`/leads/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
-  loadLeads();
-};
-
-async function loadFaqs() {
-  const faqs = await api('/faqs');
-  const list = document.getElementById('faqs-list');
-  list.innerHTML = faqs.map((f) => `
-    <div class="faq-item ${f.active ? '' : 'inactive'}">
-      <h4>${escapeHtml(f.question)}</h4>
-      <p>${escapeHtml(f.answer)}</p>
-      <small>Category: ${f.category}</small>
-      <div class="faq-actions">
-        <button class="btn-secondary" onclick="editFaq(${f.id})">Edit</button>
-        <button class="btn-danger" onclick="deleteFaq(${f.id})">Delete</button>
-      </div>
-    </div>
-  `).join('');
-}
-
-document.getElementById('add-faq-btn').addEventListener('click', () => {
-  document.getElementById('faq-modal-title').textContent = 'Add FAQ';
-  document.getElementById('faq-id').value = '';
-  document.getElementById('faq-question').value = '';
-  document.getElementById('faq-answer').value = '';
-  document.getElementById('faq-category').value = 'general';
-  document.getElementById('faq-modal').classList.remove('hidden');
+$('contacts-search').addEventListener('input', () => loadContacts());
+$('btn-new-contact').addEventListener('click', async () => {
+  const fields = await openModal('New contact', [
+    { name: 'display_name', label: 'Name' },
+    { name: 'primary_phone', label: 'Phone' },
+    { name: 'primary_email', label: 'Email' },
+    { name: 'company', label: 'Company' },
+  ]);
+  if (!fields) return;
+  await api('/contacts', { method: 'POST', body: JSON.stringify(fields) });
+  toast('Contact created');
+  loadContacts();
 });
 
-window.editFaq = async (id) => {
-  const faqs = await api('/faqs');
-  const faq = faqs.find((f) => f.id === id);
-  if (!faq) return;
-  document.getElementById('faq-modal-title').textContent = 'Edit FAQ';
-  document.getElementById('faq-id').value = id;
-  document.getElementById('faq-question').value = faq.question;
-  document.getElementById('faq-answer').value = faq.answer;
-  document.getElementById('faq-category').value = faq.category;
-  document.getElementById('faq-modal').classList.remove('hidden');
-};
-
-window.deleteFaq = async (id) => {
-  if (!confirm('Delete this FAQ?')) return;
-  await api(`/faqs/${id}`, { method: 'DELETE' });
-  loadFaqs();
-};
-
-document.getElementById('faq-cancel').addEventListener('click', () => {
-  document.getElementById('faq-modal').classList.add('hidden');
-});
-
-document.getElementById('faq-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const id = document.getElementById('faq-id').value;
-  const data = {
-    question: document.getElementById('faq-question').value,
-    answer: document.getElementById('faq-answer').value,
-    category: document.getElementById('faq-category').value,
-  };
-  if (id) {
-    await api(`/faqs/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
-  } else {
-    await api('/faqs', { method: 'POST', body: JSON.stringify(data) });
+/* Tasks */
+async function loadTasks() {
+  const tasks = await api('/tasks');
+  const el = $('tasks-list');
+  if (!tasks.length) {
+    el.innerHTML = '<div class="empty">No tasks</div>';
+    return;
   }
-  document.getElementById('faq-modal').classList.add('hidden');
-  loadFaqs();
+  el.innerHTML = tasks.map((t) => `
+    <div class="data-row">
+      <div>
+        <strong>${escapeHtml(t.title)}</strong>
+        <div class="muted">${escapeHtml(t.description || '')}</div>
+      </div>
+      <div>
+        <span class="badge">${t.status}</span>
+        <button class="btn-ghost" data-done="${t.id}">Done</button>
+      </div>
+    </div>`).join('');
+  el.querySelectorAll('[data-done]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await api(`/tasks/${btn.dataset.done}`, { method: 'PATCH', body: JSON.stringify({ status: 'done' }) });
+      loadTasks();
+    });
+  });
+}
+
+$('btn-new-task').addEventListener('click', async () => {
+  const fields = await openModal('New task', [
+    { name: 'title', label: 'Title', required: true },
+    { name: 'description', label: 'Description' },
+  ]);
+  if (!fields) return;
+  await api('/tasks', { method: 'POST', body: JSON.stringify(fields) });
+  loadTasks();
+});
+
+/* Appointments */
+async function loadAppointments() {
+  const list = await api('/appointments');
+  const el = $('appointments-list');
+  if (!list.length) {
+    el.innerHTML = '<div class="empty">No appointments</div>';
+    return;
+  }
+  el.innerHTML = list.map((a) => `
+    <div class="data-row">
+      <div>
+        <strong>${escapeHtml(a.customer_name || 'Customer')}</strong>
+        <div class="muted">${fmtTime(a.starts_at)} → ${fmtTime(a.ends_at)} · ${channelBadge(a.channel)}</div>
+      </div>
+      <div>
+        <span class="badge">${a.status}</span>
+        ${a.status !== 'cancelled' ? `<button class="btn-ghost" data-cancel="${a.id}">Cancel</button>` : ''}
+      </div>
+    </div>`).join('');
+  el.querySelectorAll('[data-cancel]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await api(`/appointments/${btn.dataset.cancel}/cancel`, { method: 'POST', body: '{}' });
+      loadAppointments();
+    });
+  });
+}
+
+/* Tickets */
+async function loadTickets() {
+  const list = await api('/tickets');
+  const el = $('tickets-list');
+  if (!list.length) {
+    el.innerHTML = '<div class="empty">No tickets</div>';
+    return;
+  }
+  el.innerHTML = list.map((t) => `
+    <div class="data-row">
+      <div>
+        <strong>${escapeHtml(t.subject)}</strong>
+        <div class="muted">${escapeHtml(t.description || '')}</div>
+      </div>
+      <span class="badge">${t.status} · ${t.priority}</span>
+    </div>`).join('');
+}
+
+$('btn-new-ticket').addEventListener('click', async () => {
+  const fields = await openModal('New ticket', [
+    { name: 'subject', label: 'Subject', required: true },
+    { name: 'description', label: 'Description' },
+  ]);
+  if (!fields) return;
+  await api('/tickets', { method: 'POST', body: JSON.stringify(fields) });
+  loadTickets();
+});
+
+/* Knowledge */
+async function loadKnowledge() {
+  const list = await api('/knowledge');
+  const el = $('knowledge-list');
+  if (!list.length) {
+    el.innerHTML = '<div class="empty">No knowledge articles</div>';
+    return;
+  }
+  el.innerHTML = list.map((a) => `
+    <div class="data-row">
+      <div>
+        <strong>${escapeHtml(a.title)}</strong>
+        <div class="muted">${escapeHtml(a.body)}</div>
+      </div>
+      <span class="badge">${a.category}</span>
+    </div>`).join('');
+}
+
+$('btn-new-kb').addEventListener('click', async () => {
+  const fields = await openModal('New knowledge article', [
+    { name: 'title', label: 'Title', required: true },
+    { name: 'body', label: 'Body', required: true },
+    { name: 'category', label: 'Category' },
+  ]);
+  if (!fields) return;
+  await api('/knowledge', { method: 'POST', body: JSON.stringify(fields) });
+  loadKnowledge();
+});
+
+async function loadAutomations() {
+  const list = await api('/automations');
+  const el = $('automations-list');
+  if (!list.length) {
+    el.innerHTML = '<div class="empty">No automation rules yet. Rules will appear here when configured for Bokas Tech.</div>';
+    return;
+  }
+  el.innerHTML = list.map((r) => `
+    <div class="data-row"><strong>${escapeHtml(r.name)}</strong><span class="badge">${r.active ? 'active' : 'off'}</span></div>
+  `).join('');
+}
+
+async function loadTeam() {
+  const list = await api('/team');
+  $('team-list').innerHTML = list.map((m) => `
+    <div class="data-row">
+      <div><strong>${escapeHtml(m.display_name)}</strong><div class="muted">${escapeHtml(m.email)}</div></div>
+      <span class="badge">${m.role}</span>
+    </div>`).join('') || '<div class="empty">No team members</div>';
+}
+
+$('btn-new-member').addEventListener('click', async () => {
+  const fields = await openModal('Invite team member', [
+    { name: 'display_name', label: 'Name', required: true },
+    { name: 'email', label: 'Email', required: true },
+    { name: 'password', label: 'Temporary password', required: true },
+    { name: 'role', label: 'Role (admin|manager|agent|viewer)' },
+  ]);
+  if (!fields) return;
+  await api('/team', { method: 'POST', body: JSON.stringify(fields) });
+  toast('Member added');
+  loadTeam();
+});
+
+async function loadReports() {
+  const s = await api('/reports/summary');
+  $('reports-grid').innerHTML = Object.entries(s).map(([k, v]) => `
+    <div class="stat-card"><div class="num">${v}</div><div class="label">${k.replace(/_/g, ' ')}</div></div>
+  `).join('');
+}
+
+async function loadIntegrations() {
+  const data = await api('/integrations');
+  const live = data.live || {};
+  $('wa-status').innerHTML = live.whatsapp
+    ? `<span class="pill ok">Connected</span> ${live.whatsappLink?.status || ''}`
+    : '<span class="pill">Not connected</span>';
+  if (live.whatsappLink?.qr) {
+    $('wa-qr').classList.remove('hidden');
+    $('wa-qr').innerHTML = `<img src="${live.whatsappLink.qr}" alt="WhatsApp QR">`;
+  } else {
+    $('wa-qr').classList.add('hidden');
+  }
+  if (live.cloud) {
+    $('wa-phone-id').value = '';
+    $('wa-verify').value = live.cloud.verifyToken || 'bokas_tech_verify_token';
+  }
+  $('google-status').textContent = live.google?.connected
+    ? `Connected as ${live.google.email}`
+    : 'Not connected';
+}
+
+$('btn-wa-connect').addEventListener('click', async () => {
+  await api('/whatsapp/connect', { method: 'POST', body: '{}' });
+  toast('WhatsApp connect started');
+  loadIntegrations();
+});
+$('btn-wa-logout').addEventListener('click', async () => {
+  await api('/whatsapp/logout', { method: 'POST', body: '{}' });
+  loadIntegrations();
+});
+$('wa-cloud-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await api('/whatsapp/cloud', {
+    method: 'POST',
+    body: JSON.stringify({
+      token: $('wa-token').value,
+      phoneNumberId: $('wa-phone-id').value,
+      verifyToken: $('wa-verify').value,
+    }),
+  });
+  toast('Cloud API saved');
+});
+$('btn-google-connect').addEventListener('click', async () => {
+  const data = await api('/google/connect');
+  if (data.url) location.href = data.url;
+});
+$('btn-google-disconnect').addEventListener('click', async () => {
+  await api('/google/disconnect', { method: 'POST', body: '{}' });
+  loadIntegrations();
 });
 
 async function loadSettings() {
   const cfg = await api('/config');
-  const form = document.getElementById('settings-form');
-  const fields = [
-    { key: 'business_name', label: 'Business Name', type: 'text' },
-    { key: 'greeting', label: 'Greeting Message', type: 'textarea' },
-    { key: 'business_hours', label: 'Business Hours', type: 'text' },
-    { key: 'service_area', label: 'Service Area', type: 'text' },
-    { key: 'handoff_keywords', label: 'Handoff Keywords (comma-separated)', type: 'text' },
-  ];
+  ['business_name', 'ai_receptionist_name', 'greeting', 'business_hours', 'service_area', 'timezone', 'handoff_keywords']
+    .forEach((k) => {
+      const el = $(`cfg-${k}`);
+      if (el) el.value = cfg[k] || '';
+    });
+}
 
-  form.innerHTML = fields.map((f) => `
-    <label>
-      <span>${f.label}</span>
-      ${f.type === 'textarea'
-        ? `<textarea name="${f.key}">${escapeHtml(cfg[f.key] || '')}</textarea>`
-        : `<input type="text" name="${f.key}" value="${escapeHtml(cfg[f.key] || '')}">`
-      }
-    </label>
-  `).join('') + '<button type="submit" class="btn-primary">Save Settings</button>';
+$('settings-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = {};
+  new FormData(e.target).forEach((v, k) => { body[k] = v; });
+  await api('/config', { method: 'PATCH', body: JSON.stringify(body) });
+  toast('Bokas Tech settings saved');
+});
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const updates = {};
-    new FormData(form).forEach((val, key) => { updates[key] = val; });
-    await api('/config', { method: 'PATCH', body: JSON.stringify(updates) });
-    alert('Settings saved!');
+async function loadWebChat() {
+  const data = await api('/web-chat');
+  renderWebChat(data.messages || []);
+}
+
+function renderWebChat(messages) {
+  $('webchat-thread').innerHTML = messages.map((m) => `
+    <div class="bubble ${m.direction === 'outbound' ? 'outbound' : ''}">
+      ${escapeHtml(m.content)}
+      <span class="stamp">${fmtTime(m.created_at)}</span>
+    </div>`).join('') || '<div class="empty">Start a web platform conversation</div>';
+}
+
+$('btn-webchat-send').addEventListener('click', async () => {
+  const message = $('webchat-input').value.trim();
+  if (!message) return;
+  const data = await api('/web-chat', { method: 'POST', body: JSON.stringify({ message }) });
+  $('webchat-input').value = '';
+  renderWebChat(data.messages || []);
+});
+$('btn-webchat-reset').addEventListener('click', async () => {
+  await api('/web-chat', { method: 'POST', body: JSON.stringify({ reset: true }) });
+  renderWebChat([]);
+});
+
+/* Modal */
+function openModal(title, fields) {
+  return new Promise((resolve) => {
+    modalResolver = resolve;
+    $('modal-title').textContent = title;
+    $('modal-body').innerHTML = fields.map((f) => `
+      <label style="display:block;margin:.5rem 0">
+        <span class="muted">${f.label}</span>
+        <input name="${f.name}" ${f.required ? 'required' : ''} style="width:100%;margin-top:.25rem">
+      </label>`).join('');
+    $('modal').classList.remove('hidden');
   });
 }
 
+$('modal-cancel').addEventListener('click', () => {
+  $('modal').classList.add('hidden');
+  if (modalResolver) modalResolver(null);
+});
+$('modal-confirm').addEventListener('click', () => {
+  const inputs = $('modal-body').querySelectorAll('input');
+  const data = {};
+  inputs.forEach((i) => { data[i.name] = i.value; });
+  $('modal').classList.add('hidden');
+  if (modalResolver) modalResolver(data);
+});
+
 function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
-function formatTime(iso) {
-  return new Date(iso).toLocaleString();
-}
-
-// Check if already logged in
-api('/conversations').then(() => showApp()).catch(() => showLogin());
+/* Boot */
+(async () => {
+  try {
+    const me = await api('/me');
+    currentUser = me.user;
+    bootApp();
+  } catch {
+    showLogin();
+  }
+})();

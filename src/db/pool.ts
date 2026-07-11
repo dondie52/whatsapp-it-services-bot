@@ -10,7 +10,14 @@ export function getPool(): Pool {
     }
     pool = new Pool({
       connectionString: config.databaseUrl,
-      ssl: config.nodeEnv === 'production' ? { rejectUnauthorized: false } : undefined,
+      ssl:
+        config.nodeEnv === 'production' ||
+        config.databaseUrl.includes('supabase.co') ||
+        config.databaseUrl.includes('sslmode=require')
+          ? { rejectUnauthorized: false }
+          : undefined,
+      connectionTimeoutMillis: 5000,
+      idleTimeoutMillis: 30000,
     });
   }
   return pool;

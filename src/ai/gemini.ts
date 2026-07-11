@@ -4,7 +4,7 @@ import { buildSystemPrompt, STAGE_PROMPTS } from '../conversation/prompts';
 
 export interface AiResponse {
   reply: string;
-  intent: 'faq' | 'qualify' | 'book' | 'handoff' | 'general';
+  intent: 'faq' | 'qualify' | 'book' | 'handoff' | 'general' | 'reschedule' | 'cancel' | 'ticket';
   extracted: Record<string, string>;
   confidence: number;
 }
@@ -45,7 +45,7 @@ Customer: ${userMessage}
 
 Reply as the assistant. After your reply, append a JSON block on its own line like this:
 ---JSON---
-{"intent":"faq|qualify|book|handoff|general","extracted":{"device_type":"","issue_description":"","urgency":"","service_type":"","preferred_time":"","customer_name":""},"confidence":0.9}`;
+{"intent":"faq|qualify|book|handoff|general|reschedule|cancel|ticket","extracted":{"device_type":"","issue_description":"","urgency":"","service_type":"","preferred_time":"","customer_name":"","email":""},"confidence":0.9}`;
 
   try {
     const model = config.gemini.model;
@@ -100,7 +100,9 @@ function parseAiResponse(raw: string): AiResponse {
       };
       if (
         parsed.intent &&
-        ['faq', 'qualify', 'book', 'handoff', 'general'].includes(parsed.intent)
+        ['faq', 'qualify', 'book', 'handoff', 'general', 'reschedule', 'cancel', 'ticket'].includes(
+          parsed.intent
+        )
       ) {
         intent = parsed.intent as AiResponse['intent'];
       }
@@ -137,31 +139,66 @@ function fallbackReply(
     }
   }
 
+  const extracted: Record<string, string> = {};
+  const devices = ['laptop', 'desktop', 'phone', 'printer', 'macbook', 'pc', 'computer', 'tablet'];
+  for (const d of devices) {
+    if (lower.includes(d)) {
+      extracted.device_type = d === 'pc' || d === 'computer' ? 'PC' : d;
+      break;
+    }
+  }
+  if (
+    !qualification.issue_description &&
+    (extracted.device_type || stage === 'qualify') &&
+    userMessage.length > 8
+  ) {
+    extracted.issue_description = userMessage;
+  }
+
+  const wantsBook =
+    /\b(book|appointment|schedule|meeting|reserve|slot)\b/i.test(userMessage) ||
+    stage === 'book';
+
   if (stage === 'greet') {
     return {
       reply:
-        "Thanks for reaching out! I'm here to help with your IT needs. What device are you having trouble with, and what's the issue?",
+        "Hello, welcome to Bokas Tech. I'm the Bokas Tech AI receptionist. How may I assist you today?",
       intent: 'qualify',
-      extracted: {},
+      extracted,
       confidence: 0.6,
     };
   }
 
-  if (stage === 'qualify' && !qualification.device_type) {
+  if (stage === 'qualify' && !qualification.device_type && !extracted.device_type) {
     return {
       reply: 'What type of device is it? (e.g. laptop, desktop, phone, printer)',
       intent: 'qualify',
-      extracted: { issue_description: userMessage },
+      extracted: { ...extracted, issue_description: extracted.issue_description || userMessage },
       confidence: 0.6,
     };
   }
 
-  if (stage === 'qualify' && !qualification.issue_description) {
+  if (
+    stage === 'qualify' &&
+    !(qualification.issue_description || extracted.issue_description)
+  ) {
     return {
       reply: 'Got it. Can you describe the problem in more detail?',
       intent: 'qualify',
-      extracted: { device_type: userMessage },
+      extracted: {
+        ...extracted,
+        device_type: extracted.device_type || userMessage,
+      },
       confidence: 0.6,
+    };
+  }
+
+  if (wantsBook || stage === 'book' || stage === 'answer') {
+    return {
+      reply: "I'd be happy to book that for you. Let me check available times.",
+      intent: 'book',
+      extracted,
+      confidence: 0.75,
     };
   }
 
@@ -169,7 +206,7 @@ function fallbackReply(
     reply:
       "I'd like to help you further. Would you like to book a service appointment, or do you have more questions?",
     intent: 'book',
-    extracted: qualification,
+    extracted,
     confidence: 0.5,
   };
 }

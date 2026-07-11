@@ -2,6 +2,8 @@ import { config } from '../config';
 import { query, queryOne } from './pool';
 import { memory, initMemoryStore } from './memory';
 
+export type Channel = 'whatsapp' | 'email' | 'platform';
+
 export type ConversationStage =
   | 'greet'
   | 'qualify'
@@ -11,13 +13,36 @@ export type ConversationStage =
   | 'handoff'
   | 'closed';
 
+export type HandlingMode = 'ai' | 'human' | 'paused' | 'escalated';
+export type ConversationStatus = 'open' | 'pending' | 'closed';
+export type SenderType = 'contact' | 'ai' | 'human' | 'system';
+export type DeliveryStatus =
+  | 'pending'
+  | 'sent'
+  | 'delivered'
+  | 'read'
+  | 'failed'
+  | 'stored'
+  | 'received';
+
 export interface Conversation {
   id: number;
+  channel: Channel;
+  external_id: string;
   phone: string;
+  email: string | null;
+  thread_id: string | null;
   customer_name: string | null;
   stage: ConversationStage;
   bot_paused: boolean;
   qualification: Record<string, string>;
+  workspace_id?: number | null;
+  contact_id?: number | null;
+  handling_mode?: HandlingMode;
+  status?: ConversationStatus;
+  assignee_id?: number | null;
+  unread_count?: number;
+  last_message_at?: Date | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -28,6 +53,15 @@ export interface Message {
   direction: 'inbound' | 'outbound';
   content: string;
   wa_message_id: string | null;
+  channel?: Channel | null;
+  sender_type?: SenderType;
+  staff_user_id?: number | null;
+  delivery_status?: DeliveryStatus;
+  external_message_id?: string | null;
+  is_ai?: boolean;
+  sent_at?: Date | null;
+  received_at?: Date | null;
+  error_message?: string | null;
   created_at: Date;
 }
 
@@ -54,33 +88,166 @@ export interface FaqEntry {
   active: boolean;
 }
 
+export interface Appointment {
+  id: number;
+  conversation_id: number | null;
+  customer_name: string | null;
+  phone: string | null;
+  email: string | null;
+  channel: Channel;
+  starts_at: Date;
+  ends_at: Date;
+  timezone: string;
+  google_event_id: string | null;
+  status: string;
+  notes: string | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
 function useMemory(): boolean {
   return !config.databaseUrl;
+}
+
+function normalizeConversation(row: Conversation): Conversation {
+  if (typeof row.qualification === 'string') {
+    row.qualification = JSON.parse(row.qualification as unknown as string);
+  }
+  if (!row.channel) row.channel = 'whatsapp';
+  if (!row.external_id) row.external_id = row.phone;
+  if (!row.handling_mode) {
+    row.handling_mode = row.bot_paused ? 'human' : 'ai';
+  }
+  if (!row.status) row.status = 'open';
+  if (row.unread_count === undefined || row.unread_count === null) row.unread_count = 0;
+  // Keep bot_paused in sync with handling mode for legacy callers
+  row.bot_paused = row.handling_mode === 'human' || row.handling_mode === 'paused';
+  return row;
 }
 
 export function ensureStoreReady(): void {
   if (useMemory()) initMemoryStore();
 }
 
-export async function getOrCreateConversation(phone: string): Promise<Conversation> {
-  if (useMemory()) return memory.getOrCreateConversation(phone);
-
-  const existing = await queryOne<Conversation>(
-    'SELECT * FROM conversations WHERE phone = $1',
-    [phone]
-  );
-  if (existing) {
-    if (typeof existing.qualification === 'string') {
-      existing.qualification = JSON.parse(existing.qualification as unknown as string);
-    }
-    return existing;
+export async function getOrCreateConversation(
+  channelOrPhone: Channel | string,
+  externalId?: string,
+  extras?: { phone?: string; email?: string; customerName?: string; threadId?: string }
+): Promise<Conversation> {
+  // Back-compat: getOrCreateConversation(phone) for whatsapp
+  let channel: Channel;
+  let extId: string;
+  if (externalId === undefined) {
+    channel = 'whatsapp';
+    extId = channelOrPhone;
+  } else {
+    channel = channelOrPhone as Channel;
+    extId = externalId;
   }
 
-  const rows = await query<Conversation>(
-    `INSERT INTO conversations (phone) VALUES ($1) RETURNING *`,
-    [phone]
+  if (useMemory()) return memory.getOrCreateConversation(channel, extId, extras);
+
+  const existing = await queryOne<Conversation>(
+    'SELECT * FROM conversations WHERE channel = $1 AND external_id = $2',
+    [channel, extId]
   );
-  return rows[0];
+  if (existing) {
+    const conv = normalizeConversation(existing);
+    const patches: string[] = [];
+    const params: unknown[] = [];
+    let i = 1;
+    if (extras?.threadId && extras.threadId !== conv.thread_id) {
+      patches.push(`thread_id = $${i++}`);
+      params.push(extras.threadId);
+      conv.thread_id = extras.threadId;
+    }
+    if (extras?.email && extras.email !== conv.email) {
+      patches.push(`email = $${i++}`);
+      params.push(extras.email);
+      conv.email = extras.email;
+    }
+    if (extras?.phone && extras.phone !== conv.phone) {
+      patches.push(`phone = $${i++}`);
+      params.push(extras.phone);
+      conv.phone = extras.phone;
+    }
+    if (extras?.customerName && !conv.customer_name) {
+      patches.push(`customer_name = $${i++}`);
+      params.push(extras.customerName);
+      conv.customer_name = extras.customerName;
+    }
+    if (patches.length) {
+      params.push(conv.id);
+      await query(
+        `UPDATE conversations SET ${patches.join(', ')}, updated_at = NOW() WHERE id = $${i}`,
+        params
+      );
+    }
+    // Ensure contact linkage
+    if (!conv.contact_id) {
+      try {
+        const { resolveOrCreateContact, getDefaultWorkspaceId } = await import(
+          '../services/contacts'
+        );
+        const workspaceId = conv.workspace_id ?? (await getDefaultWorkspaceId());
+        const contact = await resolveOrCreateContact({
+          channel,
+          externalId: extId,
+          phone: conv.phone || extras?.phone,
+          email: conv.email || extras?.email || undefined,
+          customerName: conv.customer_name || extras?.customerName,
+          workspaceId,
+        });
+        return updateConversation(conv.id, {
+          contact_id: contact.id,
+          workspace_id: workspaceId,
+        });
+      } catch (err) {
+        console.warn('Contact link failed:', err);
+      }
+    }
+    return conv;
+  }
+
+  let contactId: number | null = null;
+  let workspaceId: number | null = null;
+  try {
+    const { resolveOrCreateContact, getDefaultWorkspaceId } = await import(
+      '../services/contacts'
+    );
+    workspaceId = await getDefaultWorkspaceId();
+    const contact = await resolveOrCreateContact({
+      channel,
+      externalId: extId,
+      phone: extras?.phone ?? (channel === 'whatsapp' ? extId : undefined),
+      email: extras?.email ?? (channel === 'email' ? extId : undefined),
+      customerName: extras?.customerName,
+      workspaceId,
+    });
+    contactId = contact.id;
+  } catch (err) {
+    console.warn('Contact resolve failed:', err);
+  }
+
+  const phone = extras?.phone ?? (channel === 'whatsapp' ? extId : '');
+  const email = extras?.email ?? (channel === 'email' ? extId : null);
+  const rows = await query<Conversation>(
+    `INSERT INTO conversations (
+      channel, external_id, phone, email, thread_id, customer_name,
+      workspace_id, contact_id, handling_mode, status
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ai', 'open') RETURNING *`,
+    [
+      channel,
+      extId,
+      phone,
+      email,
+      extras?.threadId ?? null,
+      extras?.customerName ?? null,
+      workspaceId,
+      contactId,
+    ]
+  );
+  return normalizeConversation(rows[0]);
 }
 
 export async function updateConversation(
@@ -90,6 +257,16 @@ export async function updateConversation(
     customer_name: string;
     bot_paused: boolean;
     qualification: Record<string, string>;
+    email: string;
+    phone: string;
+    thread_id: string;
+    contact_id: number | null;
+    workspace_id: number;
+    handling_mode: HandlingMode;
+    status: ConversationStatus;
+    assignee_id: number | null;
+    unread_count: number;
+    last_message_at: Date;
   }>
 ): Promise<Conversation> {
   if (useMemory()) return memory.updateConversation(id, updates);
@@ -97,6 +274,11 @@ export async function updateConversation(
   const sets: string[] = ['updated_at = NOW()'];
   const params: unknown[] = [];
   let i = 1;
+
+  const syncPaused =
+    updates.handling_mode !== undefined
+      ? updates.handling_mode === 'human' || updates.handling_mode === 'paused'
+      : updates.bot_paused;
 
   if (updates.stage !== undefined) {
     sets.push(`stage = $${i++}`);
@@ -106,13 +288,53 @@ export async function updateConversation(
     sets.push(`customer_name = $${i++}`);
     params.push(updates.customer_name);
   }
-  if (updates.bot_paused !== undefined) {
+  if (syncPaused !== undefined) {
     sets.push(`bot_paused = $${i++}`);
-    params.push(updates.bot_paused);
+    params.push(syncPaused);
   }
   if (updates.qualification !== undefined) {
     sets.push(`qualification = $${i++}`);
     params.push(JSON.stringify(updates.qualification));
+  }
+  if (updates.email !== undefined) {
+    sets.push(`email = $${i++}`);
+    params.push(updates.email);
+  }
+  if (updates.phone !== undefined) {
+    sets.push(`phone = $${i++}`);
+    params.push(updates.phone);
+  }
+  if (updates.thread_id !== undefined) {
+    sets.push(`thread_id = $${i++}`);
+    params.push(updates.thread_id);
+  }
+  if (updates.contact_id !== undefined) {
+    sets.push(`contact_id = $${i++}`);
+    params.push(updates.contact_id);
+  }
+  if (updates.workspace_id !== undefined) {
+    sets.push(`workspace_id = $${i++}`);
+    params.push(updates.workspace_id);
+  }
+  if (updates.handling_mode !== undefined) {
+    sets.push(`handling_mode = $${i++}`);
+    params.push(updates.handling_mode);
+  }
+  if (updates.status !== undefined) {
+    sets.push(`status = $${i++}`);
+    params.push(updates.status);
+  }
+  if (updates.assignee_id !== undefined) {
+    sets.push(`assignee_id = $${i++}`);
+    params.push(updates.assignee_id);
+  }
+  if (updates.unread_count !== undefined) {
+    sets.push(`unread_count = $${i++}`);
+    params.push(updates.unread_count);
+  }
+  if (updates.last_message_at !== undefined) {
+    sets.push(`last_message_at = $${i++}`);
+    params.push(updates.last_message_at);
   }
 
   params.push(id);
@@ -120,27 +342,74 @@ export async function updateConversation(
     `UPDATE conversations SET ${sets.join(', ')} WHERE id = $${i} RETURNING *`,
     params
   );
-  const row = rows[0];
-  if (typeof row.qualification === 'string') {
-    row.qualification = JSON.parse(row.qualification as unknown as string);
-  }
-  return row;
+  return normalizeConversation(rows[0]);
 }
 
 export async function saveMessage(
   conversationId: number,
   direction: 'inbound' | 'outbound',
   content: string,
-  waMessageId?: string
+  waMessageId?: string,
+  extras?: {
+    channel?: Channel;
+    sender_type?: SenderType;
+    staff_user_id?: number;
+    delivery_status?: DeliveryStatus;
+    is_ai?: boolean;
+    error_message?: string;
+  }
 ): Promise<Message> {
-  if (useMemory()) return memory.saveMessage(conversationId, direction, content, waMessageId);
+  if (useMemory()) {
+    return memory.saveMessage(conversationId, direction, content, waMessageId, extras);
+  }
+
+  const senderType =
+    extras?.sender_type ??
+    (direction === 'inbound' ? 'contact' : extras?.is_ai ? 'ai' : 'human');
+  const delivery =
+    extras?.delivery_status ?? (direction === 'inbound' ? 'received' : 'sent');
+  const now = new Date();
 
   const rows = await query<Message>(
-    `INSERT INTO messages (conversation_id, direction, content, wa_message_id)
-     VALUES ($1, $2, $3, $4) RETURNING *`,
-    [conversationId, direction, content, waMessageId ?? null]
+    `INSERT INTO messages (
+      conversation_id, direction, content, wa_message_id, channel, sender_type,
+      staff_user_id, delivery_status, external_message_id, is_ai, sent_at, received_at, error_message
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+    [
+      conversationId,
+      direction,
+      content,
+      waMessageId ?? null,
+      extras?.channel ?? null,
+      senderType,
+      extras?.staff_user_id ?? null,
+      delivery,
+      waMessageId ?? null,
+      extras?.is_ai ?? senderType === 'ai',
+      direction === 'outbound' ? now : null,
+      direction === 'inbound' ? now : null,
+      extras?.error_message ?? null,
+    ]
   );
+
+  await query(
+    `UPDATE conversations SET last_message_at = NOW(), updated_at = NOW(),
+      unread_count = CASE WHEN $2 = 'inbound' THEN unread_count + 1 ELSE unread_count END
+     WHERE id = $1`,
+    [conversationId, direction]
+  );
+
   return rows[0];
+}
+
+export async function messageExistsByExternalId(externalId: string): Promise<boolean> {
+  if (!externalId) return false;
+  if (useMemory()) return memory.messageExistsByExternalId(externalId);
+  const row = await queryOne<{ id: number }>(
+    `SELECT id FROM messages WHERE external_message_id = $1 OR wa_message_id = $1 LIMIT 1`,
+    [externalId]
+  );
+  return !!row;
 }
 
 export async function getRecentMessages(
@@ -242,11 +511,11 @@ export async function updateLeadStatus(id: number, status: string): Promise<void
 }
 
 export async function getConversations(): Promise<
-  (Conversation & { last_message?: string; last_message_at?: Date })[]
+  (Conversation & { last_message?: string; last_message_at?: Date | null })[]
 > {
   if (useMemory()) return memory.getConversations();
-  return query(
-    `SELECT c.*, m.content as last_message, m.created_at as last_message_at
+  const rows = await query<Conversation & { last_message?: string; last_message_at?: Date | null }>(
+    `SELECT c.*, m.content as last_message, COALESCE(m.created_at, c.last_message_at) as last_message_at
      FROM conversations c
      LEFT JOIN LATERAL (
        SELECT content, created_at FROM messages
@@ -254,15 +523,13 @@ export async function getConversations(): Promise<
      ) m ON TRUE
      ORDER BY c.updated_at DESC`
   );
+  return rows.map((r) => normalizeConversation(r));
 }
 
 export async function getConversationById(id: number): Promise<Conversation | null> {
   if (useMemory()) return memory.getConversationById(id);
   const row = await queryOne<Conversation>('SELECT * FROM conversations WHERE id = $1', [id]);
-  if (row && typeof row.qualification === 'string') {
-    row.qualification = JSON.parse(row.qualification as unknown as string);
-  }
-  return row;
+  return row ? normalizeConversation(row) : null;
 }
 
 export async function getMessagesByConversation(conversationId: number): Promise<Message[]> {
@@ -324,17 +591,103 @@ export async function deleteFaq(id: number): Promise<void> {
   await query('DELETE FROM faq_entries WHERE id = $1', [id]);
 }
 
-export async function resetTestConversation(phone: string): Promise<Conversation> {
-  if (useMemory()) return memory.resetConversation(phone);
+export async function resetTestConversation(
+  externalId: string,
+  channel: Channel = 'platform'
+): Promise<Conversation> {
+  if (useMemory()) return memory.resetConversation(channel, externalId);
 
   const existing = await queryOne<Conversation>(
-    'SELECT * FROM conversations WHERE phone = $1',
-    [phone]
+    'SELECT * FROM conversations WHERE channel = $1 AND external_id = $2',
+    [channel, externalId]
   );
   if (existing) {
+    await query('DELETE FROM appointments WHERE conversation_id = $1', [existing.id]);
     await query('DELETE FROM messages WHERE conversation_id = $1', [existing.id]);
     await query('DELETE FROM leads WHERE conversation_id = $1', [existing.id]);
     await query('DELETE FROM conversations WHERE id = $1', [existing.id]);
   }
-  return getOrCreateConversation(phone);
+  return getOrCreateConversation(channel, externalId);
+}
+
+export async function createAppointment(data: {
+  conversation_id?: number;
+  customer_name?: string;
+  phone?: string;
+  email?: string;
+  channel: Channel;
+  starts_at: Date;
+  ends_at: Date;
+  timezone: string;
+  google_event_id?: string;
+  status?: string;
+  notes?: string;
+}): Promise<Appointment> {
+  if (useMemory()) return memory.createAppointment(data);
+
+  const rows = await query<Appointment>(
+    `INSERT INTO appointments (
+      conversation_id, customer_name, phone, email, channel,
+      starts_at, ends_at, timezone, google_event_id, status, notes
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+    [
+      data.conversation_id ?? null,
+      data.customer_name ?? null,
+      data.phone ?? null,
+      data.email ?? null,
+      data.channel,
+      data.starts_at,
+      data.ends_at,
+      data.timezone,
+      data.google_event_id ?? null,
+      data.status ?? 'confirmed',
+      data.notes ?? null,
+    ]
+  );
+  return rows[0];
+}
+
+export async function getAppointments(status?: string): Promise<Appointment[]> {
+  if (useMemory()) return memory.getAppointments(status);
+  if (status) {
+    return query<Appointment>(
+      'SELECT * FROM appointments WHERE status = $1 ORDER BY starts_at ASC',
+      [status]
+    );
+  }
+  return query<Appointment>('SELECT * FROM appointments ORDER BY starts_at ASC');
+}
+
+export async function getAppointmentById(id: number): Promise<Appointment | null> {
+  if (useMemory()) return memory.getAppointmentById(id);
+  return queryOne<Appointment>('SELECT * FROM appointments WHERE id = $1', [id]);
+}
+
+export async function updateAppointment(
+  id: number,
+  updates: Partial<{
+    starts_at: Date;
+    ends_at: Date;
+    status: string;
+    google_event_id: string;
+    notes: string;
+  }>
+): Promise<Appointment> {
+  if (useMemory()) return memory.updateAppointment(id, updates);
+
+  const sets: string[] = ['updated_at = NOW()'];
+  const params: unknown[] = [];
+  let i = 1;
+  for (const [key, val] of Object.entries(updates)) {
+    if (val !== undefined) {
+      sets.push(`${key} = $${i++}`);
+      params.push(val);
+    }
+  }
+  params.push(id);
+  const rows = await query<Appointment>(
+    `UPDATE appointments SET ${sets.join(', ')} WHERE id = $${i} RETURNING *`,
+    params
+  );
+  return rows[0];
 }

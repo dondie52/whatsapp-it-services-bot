@@ -1,7 +1,7 @@
 {
-  "name": "whatsapp-it-services-bot",
-  "version": "1.0.0",
-  "description": "WhatsApp automation system for IT services business",
+  "name": "bokas-tech-crm",
+  "version": "2.0.0",
+  "description": "Bokas Tech AI receptionist and omnichannel CRM (WhatsApp, email, web platform)",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
@@ -10,9 +10,10 @@
     "migrate": "node dist/db/migrate.js"
   },
   "keywords": [
+    "bokas-tech",
     "whatsapp",
-    "automation",
-    "it-services"
+    "crm",
+    "ai-receptionist"
   ],
   "license": "MIT",
   "engines": {

@@ -58,23 +58,18 @@ CREATE TABLE IF NOT EXISTS business_config (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Seed business config
 INSERT INTO business_config (key, value) VALUES
-  ('business_name', 'IT Support Pro'),
-  ('greeting', 'Hi! Welcome to IT Support Pro. I''m here to help with your tech needs. What can I assist you with today?'),
+  ('business_name', 'Bokas Tech'),
+  ('greeting', 'Hello, welcome to Bokas Tech. I''m the Bokas Tech AI receptionist. How may I assist you today?'),
   ('handoff_keywords', 'human,agent,person,manager,speak to someone,talk to someone,real person'),
   ('business_hours', 'Mon-Fri 8AM-6PM, Sat 9AM-1PM'),
-  ('service_area', 'City-wide with remote support available'),
+  ('service_area', 'Available for Bokas Tech customers'),
   ('owner_notification_enabled', 'true')
 ON CONFLICT (key) DO NOTHING;
 
--- Seed IT services FAQs
+-- Seed Bokas Tech FAQs
 INSERT INTO faq_entries (question, answer, category, sort_order) VALUES
-  ('What services do you offer?', 'We offer PC/laptop repair, virus removal, data recovery, network setup, software installation, hardware upgrades, and remote IT support.', 'services', 1),
-  ('How much do you charge?', 'Diagnostics start at $49. Hourly rates are $75/hr for on-site and $60/hr for remote support. Final quotes are provided after assessment.', 'pricing', 2),
-  ('Do you offer remote support?', 'Yes! We can fix many issues remotely via screen sharing. Remote support is $60/hr and available Mon-Sat.', 'services', 3),
-  ('What are your business hours?', 'Monday to Friday 8AM-6PM, Saturday 9AM-1PM. Emergency support available on request.', 'hours', 4),
-  ('How long does a typical repair take?', 'Simple fixes: same day. Hardware repairs: 1-3 business days. Data recovery: 2-5 business days depending on complexity.', 'general', 5),
-  ('Do you offer warranties?', 'Yes, all repairs come with a 30-day warranty. Parts carry manufacturer warranty.', 'policies', 6),
-  ('What payment methods do you accept?', 'We accept cash, card, mobile money, and bank transfer.', 'pricing', 7),
-  ('Can you recover deleted files?', 'Yes, we offer data recovery services. Success depends on the situation — we assess first before proceeding.', 'services', 8);
+  ('What services does Bokas Tech offer?', 'Bokas Tech provides IT support, consulting, systems setup, troubleshooting, and business technology assistance for our customers.', 'services', 1),
+  ('What are Bokas Tech business hours?', 'Monday to Friday 8AM-6PM, Saturday 9AM-1PM. Support outside hours can be arranged on request.', 'hours', 2),
+  ('How do I book an appointment with Bokas Tech?', 'Tell the AI receptionist what you need and when you are available. We will offer open slots and confirm your booking.', 'booking', 3),
+  ('How do I speak to a Bokas Tech team member?', 'Ask to speak with a person at any time. A Bokas Tech employee will take over the conversation.', 'support', 4);

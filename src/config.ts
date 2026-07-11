@@ -37,7 +37,7 @@ export const config = {
     verifyToken:
       process.env.WHATSAPP_VERIFY_TOKEN ||
       cloudFile.verifyToken ||
-      'it_support_verify_token',
+      'bokas_tech_verify_token',
     apiVersion: process.env.WHATSAPP_API_VERSION ?? 'v21.0',
   },
 
@@ -52,8 +52,17 @@ export const config = {
     email: process.env.OWNER_EMAIL ?? '',
   },
 
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID ?? '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+    redirectUri:
+      process.env.GOOGLE_REDIRECT_URI ??
+      `http://localhost:${process.env.PORT ?? '3000'}/api/admin/google/callback`,
+  },
+
   admin: {
     password: process.env.ADMIN_PASSWORD ?? 'changeme',
+    email: (process.env.ADMIN_EMAIL ?? 'admin@bokastech.com').toLowerCase(),
   },
 };
 

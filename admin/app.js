@@ -132,11 +132,20 @@ async function bootApp() {
 async function refreshStatus() {
   try {
     const s = await api('/status');
+    const link = s.whatsappLink || {};
+    const waConnected = !!link.connected;
+    const waLabel = waConnected
+      ? 'WhatsApp: linked'
+      : link.status === 'qr'
+        ? 'WhatsApp: scan QR'
+        : s.whatsapp
+          ? 'WhatsApp: Cloud only'
+          : 'WhatsApp: off';
     $('status-pills').innerHTML = `
       <span class="pill ${s.ai === 'gemini' ? 'ok' : ''}">AI: ${s.ai}</span>
-      <span class="pill ${s.whatsapp ? 'ok' : ''}">WhatsApp</span>
+      <span class="pill ${waConnected ? 'ok' : ''}">${waLabel}</span>
       <span class="pill ${s.google?.connected ? 'ok' : ''}">Google</span>
-      <span class="pill">${s.database === 'memory' ? 'Demo DB' : 'Postgres'}</span>
+      <span class="pill ${s.database === 'postgres' ? 'ok' : ''}">${s.database === 'memory' ? 'Demo DB' : 'Postgres'}</span>
     `;
   } catch { /* ignore */ }
 }
@@ -518,12 +527,18 @@ async function loadReports() {
 async function loadIntegrations() {
   const data = await api('/integrations');
   const live = data.live || {};
-  $('wa-status').innerHTML = live.whatsapp
-    ? `<span class="pill ok">Connected</span> ${live.whatsappLink?.status || ''}`
-    : '<span class="pill">Not connected</span>';
-  if (live.whatsappLink?.qr) {
+  const link = live.whatsappLink || {};
+  if (link.connected) {
+    $('wa-status').innerHTML = `<span class="pill ok">Phone linked</span> ${escapeHtml(link.phone || '')}`;
+  } else if (link.status === 'qr') {
+    $('wa-status').innerHTML =
+      '<span class="pill">Scan QR to link WhatsApp</span> — required to send replies on this channel';
+  } else {
+    $('wa-status').innerHTML = `<span class="pill">Not linked</span> ${escapeHtml(link.status || '')}`;
+  }
+  if (link.qr) {
     $('wa-qr').classList.remove('hidden');
-    $('wa-qr').innerHTML = `<img src="${live.whatsappLink.qr}" alt="WhatsApp QR">`;
+    $('wa-qr').innerHTML = `<img src="${link.qr}" alt="WhatsApp QR">`;
   } else {
     $('wa-qr').classList.add('hidden');
   }

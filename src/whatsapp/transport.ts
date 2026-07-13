@@ -1,6 +1,7 @@
 import { config } from '../config';
 import { sendTextMessage as sendCloudApi } from './client';
 import {
+  getWhatsAppLinkStatus,
   isPersonalWhatsAppConnected,
   looksLikePhoneNumber,
   sendViaPersonalWhatsApp,
@@ -12,6 +13,7 @@ import {
  */
 export async function sendWhatsAppText(to: string, text: string): Promise<string | null> {
   let baileysError: string | undefined;
+  const link = getWhatsAppLinkStatus();
 
   if (isPersonalWhatsAppConnected()) {
     try {
@@ -24,7 +26,31 @@ export async function sendWhatsAppText(to: string, text: string): Promise<string
     }
   }
 
-  if (config.whatsapp.token && config.whatsapp.phoneNumberId) {
+  const cloudReady = !!(config.whatsapp.token && config.whatsapp.phoneNumberId);
+
+  // Personal WhatsApp is waiting for QR — Cloud may still be tried, but failures must
+  // tell staff to re-scan (Render wipes wa_auth on free-plan redeploys).
+  if (!isPersonalWhatsAppConnected() && (link.status === 'qr' || link.status === 'connecting')) {
+    if (cloudReady) {
+      try {
+        const digits = to.replace(/\D/g, '');
+        if (!looksLikePhoneNumber(digits)) {
+          throw new Error('Recipient is not a phone number (LID)');
+        }
+        return await sendCloudApi(to, text);
+      } catch (err) {
+        const cloudMsg = err instanceof Error ? err.message : 'Cloud API send failed';
+        throw new Error(
+          `WhatsApp phone link needs QR scan (Admin → Integrations). Cloud fallback also failed: ${cloudMsg}`
+        );
+      }
+    }
+    throw new Error(
+      'WhatsApp phone link not connected — open Admin → Integrations and scan the QR code with your phone'
+    );
+  }
+
+  if (cloudReady) {
     const digits = to.replace(/\D/g, '');
     if (!looksLikePhoneNumber(digits)) {
       throw new Error(
@@ -38,7 +64,7 @@ export async function sendWhatsAppText(to: string, text: string): Promise<string
 
   throw new Error(
     baileysError ||
-      'WhatsApp not connected — link WhatsApp in Admin or configure Cloud API credentials'
+      'WhatsApp not connected — link WhatsApp in Admin → Integrations (scan QR) or configure Cloud API'
   );
 }
 

@@ -79,11 +79,16 @@ async function start() {
     console.log(`AI: Google Gemini (${config.gemini.model})`);
   }
 
-  setTimeout(() => {
-    startPersonalWhatsApp().catch((err) => {
-      console.warn('WhatsApp Business link start deferred:', err);
-    });
-  }, 1500);
+  // Prefer Meta Cloud API for production. Only start Baileys QR link when Cloud is not configured.
+  if (!config.whatsapp.token || !config.whatsapp.phoneNumberId) {
+    setTimeout(() => {
+      startPersonalWhatsApp().catch((err) => {
+        console.warn('WhatsApp personal link start deferred:', err);
+      });
+    }, 1500);
+  } else {
+    console.log('WhatsApp Cloud API configured — skipping personal QR link (safer for business numbers)');
+  }
 
   startEmailPoller();
 

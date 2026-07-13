@@ -192,6 +192,8 @@ main { flex: 1; min-height: 0; }
   background: #1c2838; font-size: 0.9rem; line-height: 1.4;
 }
 .bubble.outbound { align-self: flex-end; background: #1d3d34; }
+.bubble.failed { border: 1px solid #c45c5c; }
+.bubble.failed .stamp { color: #e08a8a; }
 .bubble.system { align-self: center; background: transparent; color: var(--muted); font-size: 0.8rem; }
 .bubble .stamp { display: block; margin-top: 0.35rem; font-size: 0.7rem; color: var(--muted); }
 .composer { padding: 0.75rem 1rem; border-top: 1px solid var(--border); }

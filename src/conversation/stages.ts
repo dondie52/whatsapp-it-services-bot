@@ -69,7 +69,7 @@ export function nextStage(
 ): string {
   if (intent === 'handoff') return 'handoff';
 
-  const required = ['device_type', 'issue_description'];
+  const required = ['service_type', 'issue_description'];
   const hasRequired = required.every((f) => qualification[f]);
   const hasSlot =
     !!(qualification.selected_slot_start || qualification.preferred_time);
@@ -173,12 +173,12 @@ export async function handleConfirmStage(
   let appointmentLine = `Preferred time: ${qualification.preferred_time ?? 'Flexible'}`;
 
   if (bookedSlot) {
-    const summary = `${businessName}: ${qualification.device_type ?? 'Service'} — ${
+    const summary = `${businessName}: ${qualification.service_type ?? 'Consultation'} — ${
       conversation.customer_name ?? conversation.external_id
     }`;
     const description = [
-      `Device: ${qualification.device_type ?? '—'}`,
-      `Issue: ${qualification.issue_description ?? '—'}`,
+      `Service: ${qualification.service_type ?? '—'}`,
+      `Project: ${qualification.issue_description ?? '—'}`,
       `Phone: ${conversation.phone || '—'}`,
       `Channel: ${conversation.channel}`,
     ].join('\n');
@@ -221,14 +221,17 @@ export async function handleConfirmStage(
     preferred_time: bookedSlot?.label ?? qualification.preferred_time,
   });
 
+  const serviceLine = qualification.service_type ?? '—';
+  const projectLine = qualification.issue_description ?? '—';
+
   return (
     `Perfect! Here's what we have:\n\n` +
-    `Device: ${qualification.device_type}\n` +
-    `Issue: ${qualification.issue_description}\n` +
+    `Service: ${serviceLine}\n` +
+    `Project: ${projectLine}\n` +
     `${appointmentLine}\n\n` +
     (bookedSlot
-      ? `Your appointment is confirmed. See you then — thank you for choosing ${businessName}!`
-      : `We'll confirm your appointment soon. Thank you for choosing ${businessName}!`)
+      ? `Your consultation is confirmed. See you then — thank you for choosing ${businessName}!`
+      : `We'll confirm your consultation soon. Thank you for choosing ${businessName}!`)
   );
 }
 

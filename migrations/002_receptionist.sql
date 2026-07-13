@@ -42,7 +42,7 @@ CREATE INDEX IF NOT EXISTS idx_appointments_conversation ON appointments(convers
 
 -- Receptionist booking defaults
 INSERT INTO business_config (key, value) VALUES
-  ('timezone', 'America/New_York'),
+  ('timezone', 'Africa/Gaborone'),
   ('slot_duration_minutes', '60'),
   ('booking_days_ahead', '14'),
   ('google_refresh_token', ''),

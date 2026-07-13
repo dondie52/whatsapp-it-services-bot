@@ -13,7 +13,13 @@ export async function sendChannelReply(
   try {
     if (channel === 'whatsapp') {
       const to = conversation.phone || conversation.external_id;
+      if (!to) {
+        return { externalId: null, error: 'No WhatsApp recipient (phone/external_id missing)' };
+      }
       const id = await sendWhatsAppText(to, reply);
+      if (!id) {
+        return { externalId: null, error: 'WhatsApp send returned no message id' };
+      }
       return { externalId: id };
     }
 
@@ -48,12 +54,16 @@ export async function sendAndSaveChannelReply(
   }
 ): Promise<void> {
   const result = await sendChannelReply(conversation, reply, opts);
+  const channel = conversation.channel || 'whatsapp';
+  const delivered =
+    !result.error && (channel === 'platform' || !!result.externalId);
+
   await saveMessage(conversation.id, 'outbound', reply, result.externalId ?? undefined, {
     channel: conversation.channel,
     sender_type: opts?.isAi ? 'ai' : opts?.staffUserId ? 'human' : 'ai',
     staff_user_id: opts?.staffUserId,
-    delivery_status: result.error ? 'failed' : result.externalId || conversation.channel === 'platform' ? 'sent' : 'sent',
+    delivery_status: delivered ? 'sent' : 'failed',
     is_ai: opts?.isAi !== false && !opts?.staffUserId,
-    error_message: result.error,
+    error_message: result.error ?? (delivered ? undefined : 'Send failed'),
   });
 }

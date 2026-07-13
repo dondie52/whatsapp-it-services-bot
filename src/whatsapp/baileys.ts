@@ -17,6 +17,9 @@ const logger = pino({ level: 'silent' });
 
 type ConnectionStatus = 'disconnected' | 'qr' | 'connecting' | 'connected';
 
+/** Peer id (phone or LID digits) → full JID used for outbound sends */
+const sendJidByPeer = new Map<string, string>();
+
 let sock: WASocket | null = null;
 let status: ConnectionStatus = 'disconnected';
 let latestQrDataUrl: string | null = null;
@@ -36,6 +39,63 @@ export function isPersonalWhatsAppConnected(): boolean {
   return status === 'connected' && !!sock;
 }
 
+export function looksLikePhoneNumber(digits: string): boolean {
+  return /^\d{8,15}$/.test(digits);
+}
+
+function registerSendJid(...peers: Array<string | undefined | null>): void {
+  const jid = peers.find((p) => p && p.includes('@'));
+  if (!jid) return;
+  for (const peer of peers) {
+    if (!peer) continue;
+    const key = peer.includes('@') ? peer.split('@')[0].split(':')[0] : peer.replace(/\D/g, '');
+    if (key) sendJidByPeer.set(key, jid);
+  }
+}
+
+function extractAltJid(msg: proto.IWebMessageInfo): string | undefined {
+  const key = msg.key as proto.IMessageKey & {
+    remoteJidAlt?: string | null;
+    participantAlt?: string | null;
+    senderPn?: string | null;
+  };
+  const candidates = [key.remoteJidAlt, key.participantAlt, key.senderPn];
+  for (const c of candidates) {
+    if (c && (c.endsWith('@s.whatsapp.net') || c.endsWith('@lid'))) {
+      return c;
+    }
+  }
+  return undefined;
+}
+
+async function resolveOutboundJid(to: string): Promise<string> {
+  if (to.includes('@')) return to;
+
+  const digits = to.replace(/\D/g, '');
+  const mapped = sendJidByPeer.get(digits) || sendJidByPeer.get(to);
+  if (mapped) return mapped;
+
+  if (sock && looksLikePhoneNumber(digits)) {
+    try {
+      const result = await sock.onWhatsApp(digits);
+      const found = result?.find((r) => r.exists && r.jid);
+      if (found?.jid) {
+        registerSendJid(digits, found.jid);
+        return found.jid;
+      }
+    } catch (err) {
+      console.warn('onWhatsApp lookup failed:', err);
+    }
+  }
+
+  // LID ids must keep @lid — rewriting to @s.whatsapp.net breaks sends
+  if (!looksLikePhoneNumber(digits)) {
+    return `${digits}@lid`;
+  }
+
+  return `${digits}@s.whatsapp.net`;
+}
+
 export async function sendViaPersonalWhatsApp(
   to: string,
   text: string
@@ -44,7 +104,7 @@ export async function sendViaPersonalWhatsApp(
     return null;
   }
 
-  const jid = to.includes('@') ? to : `${to.replace(/\D/g, '')}@s.whatsapp.net`;
+  const jid = await resolveOutboundJid(to);
   const result = await sock.sendMessage(jid, { text });
   return result?.key?.id ?? null;
 }
@@ -154,6 +214,7 @@ export async function logoutPersonalWhatsApp(): Promise<void> {
   connectedPhone = null;
   latestQrDataUrl = null;
   starting = false;
+  sendJidByPeer.clear();
   try {
     fs.rmSync(AUTH_DIR, { recursive: true, force: true });
   } catch {
@@ -177,7 +238,30 @@ async function handleIncomingBaileysMessage(msg: proto.IWebMessageInfo): Promise
 
   if (!text.trim()) return;
 
-  const from = remoteJid.replace(/@s\.whatsapp\.net$/, '').replace(/@lid$/, '');
+  const altJid = extractAltJid(msg);
+  registerSendJid(remoteJid, altJid);
+
+  let phone: string | undefined;
+  let from: string;
+
+  if (remoteJid.endsWith('@s.whatsapp.net')) {
+    phone = remoteJid.replace(/@s\.whatsapp\.net$/, '').split(':')[0];
+    from = phone;
+  } else if (remoteJid.endsWith('@lid')) {
+    const lid = remoteJid.replace(/@lid$/, '').split(':')[0];
+    if (altJid?.endsWith('@s.whatsapp.net')) {
+      phone = altJid.replace(/@s\.whatsapp\.net$/, '').split(':')[0];
+      from = phone;
+      registerSendJid(phone, lid, remoteJid);
+    } else {
+      from = lid;
+      // Prefer sending back on the LID chat that delivered the message
+      registerSendJid(lid, remoteJid);
+    }
+  } else {
+    from = remoteJid.split('@')[0].split(':')[0];
+  }
+
   const customerName = msg.pushName ?? undefined;
 
   await processIncomingMessage({

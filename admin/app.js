@@ -244,9 +244,11 @@ async function openConversation(id, silent = false) {
   const thread = $('message-thread');
   thread.innerHTML = messages.map((m) => {
     const who = m.sender_type === 'ai' ? 'AI' : m.sender_type === 'human' ? 'Staff' : m.direction === 'inbound' ? 'Contact' : 'Out';
-    return `<div class="bubble ${m.direction === 'outbound' ? 'outbound' : ''} ${m.sender_type === 'system' ? 'system' : ''}">
+    const failed = m.delivery_status === 'failed';
+    const err = failed && m.error_message ? ` · ${escapeHtml(m.error_message)}` : '';
+    return `<div class="bubble ${m.direction === 'outbound' ? 'outbound' : ''} ${m.sender_type === 'system' ? 'system' : ''} ${failed ? 'failed' : ''}">
       ${escapeHtml(m.content)}
-      <span class="stamp">${who} · ${fmtTime(m.created_at)} · ${m.delivery_status || ''} ${m.is_ai ? '· AI' : ''}</span>
+      <span class="stamp">${who} · ${fmtTime(m.created_at)} · ${escapeHtml(m.delivery_status || '')}${err} ${m.is_ai ? '· AI' : ''}</span>
     </div>`;
   }).join('') || '<div class="empty">No messages yet</div>';
 

@@ -299,11 +299,16 @@ $('btn-send').addEventListener('click', async () => {
   if (!selectedConversationId) return;
   const message = $('composer-input').value.trim();
   if (!message) return;
-  await api(`/conversations/${selectedConversationId}/reply`, {
-    method: 'POST',
-    body: JSON.stringify({ message }),
-  });
-  $('composer-input').value = '';
+  try {
+    await api(`/conversations/${selectedConversationId}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    });
+    $('composer-input').value = '';
+    toast('Sent');
+  } catch (err) {
+    toast(err.message || 'Send failed');
+  }
   openConversation(selectedConversationId);
 });
 

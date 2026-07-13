@@ -403,11 +403,19 @@ router.post('/conversations/:id/reply', requireAuth, requireRole('agent'), async
       });
     }
 
-    await sendAndSaveChannelReply(conversation, message.trim(), {
+    const sendResult = await sendAndSaveChannelReply(conversation, message.trim(), {
       isAi: false,
       staffUserId: req.user!.id,
     });
-    res.json({ ok: true });
+    if (!sendResult.delivered) {
+      res.status(502).json({
+        ok: false,
+        error: sendResult.error || 'WhatsApp send failed',
+        delivery_status: 'failed',
+      });
+      return;
+    }
+    res.json({ ok: true, delivery_status: 'sent', externalId: sendResult.externalId });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to send message' });

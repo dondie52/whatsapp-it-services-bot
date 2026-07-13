@@ -2,6 +2,22 @@ import { config } from '../config';
 
 const BASE_URL = `https://graph.facebook.com/${config.whatsapp.apiVersion}`;
 
+function formatCloudError(status: number, body: string): string {
+  try {
+    const parsed = JSON.parse(body) as {
+      error?: { message?: string; code?: number; error_data?: { details?: string } };
+    };
+    const err = parsed.error;
+    if (err) {
+      const details = err.error_data?.details ? ` — ${err.error_data.details}` : '';
+      return `WhatsApp Cloud API ${status} (code ${err.code ?? '?'}): ${err.message ?? body}${details}`;
+    }
+  } catch {
+    // keep raw
+  }
+  return `WhatsApp Cloud API error ${status}: ${body.slice(0, 300)}`;
+}
+
 export async function sendTextMessage(to: string, text: string): Promise<string | null> {
   if (!config.whatsapp.token || !config.whatsapp.phoneNumberId) {
     console.warn('WhatsApp not configured — message not sent:', text);
@@ -31,7 +47,7 @@ export async function sendTextMessage(to: string, text: string): Promise<string 
   if (!response.ok) {
     const error = await response.text();
     console.error('WhatsApp Cloud API send failed:', response.status, error);
-    throw new Error(`WhatsApp API error: ${response.status}`);
+    throw new Error(formatCloudError(response.status, error));
   }
 
   const data = (await response.json()) as { messages?: Array<{ id: string }> };

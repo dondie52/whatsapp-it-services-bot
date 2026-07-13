@@ -133,17 +133,14 @@ async function refreshStatus() {
   try {
     const s = await api('/status');
     const link = s.whatsappLink || {};
-    const waConnected = !!link.connected;
-    const waLabel = waConnected
-      ? 'WhatsApp: linked'
-      : link.status === 'qr'
-        ? 'WhatsApp: scan QR'
-        : s.whatsapp
-          ? 'WhatsApp: Cloud only'
-          : 'WhatsApp: off';
+    const waLabel = link.connected
+      ? 'WhatsApp: QR linked'
+      : s.whatsapp
+        ? 'WhatsApp: Cloud API'
+        : 'WhatsApp: off';
     $('status-pills').innerHTML = `
       <span class="pill ${s.ai === 'gemini' ? 'ok' : ''}">AI: ${s.ai}</span>
-      <span class="pill ${waConnected ? 'ok' : ''}">${waLabel}</span>
+      <span class="pill ${s.whatsapp ? 'ok' : ''}">${waLabel}</span>
       <span class="pill ${s.google?.connected ? 'ok' : ''}">Google</span>
       <span class="pill ${s.database === 'postgres' ? 'ok' : ''}">${s.database === 'memory' ? 'Demo DB' : 'Postgres'}</span>
     `;
@@ -528,23 +525,26 @@ async function loadIntegrations() {
   const data = await api('/integrations');
   const live = data.live || {};
   const link = live.whatsappLink || {};
-  if (link.connected) {
-    $('wa-status').innerHTML = `<span class="pill ok">Phone linked</span> ${escapeHtml(link.phone || '')}`;
+  const cloud = live.cloud || {};
+  if (cloud.configured) {
+    $('wa-status').innerHTML =
+      `<span class="pill ok">Cloud API ready</span> phone id ${escapeHtml(cloud.phoneNumberId || '')} — customers must message this Business number (not personal WhatsApp)`;
+  } else if (link.connected) {
+    $('wa-status').innerHTML = `<span class="pill ok">QR phone linked</span> ${escapeHtml(link.phone || '')} (higher ban risk — prefer Cloud API)`;
   } else if (link.status === 'qr') {
     $('wa-status').innerHTML =
-      '<span class="pill">Scan QR to link WhatsApp</span> — required to send replies on this channel';
+      '<span class="pill">QR available</span> — prefer Cloud API credentials below to avoid ban risk';
   } else {
-    $('wa-status').innerHTML = `<span class="pill">Not linked</span> ${escapeHtml(link.status || '')}`;
+    $('wa-status').innerHTML = '<span class="pill">Not configured</span>';
   }
-  if (link.qr) {
+  if (link.qr && !cloud.configured) {
     $('wa-qr').classList.remove('hidden');
     $('wa-qr').innerHTML = `<img src="${link.qr}" alt="WhatsApp QR">`;
   } else {
     $('wa-qr').classList.add('hidden');
   }
-  if (live.cloud) {
-    $('wa-phone-id').value = '';
-    $('wa-verify').value = live.cloud.verifyToken || 'bokas_tech_verify_token';
+  if (cloud.verifyToken) {
+    $('wa-verify').value = cloud.verifyToken || 'bokas_tech_verify_token';
   }
   $('google-status').textContent = live.google?.connected
     ? `Connected as ${live.google.email}`

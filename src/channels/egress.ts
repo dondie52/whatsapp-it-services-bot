@@ -52,7 +52,7 @@ export async function sendAndSaveChannelReply(
     isAi?: boolean;
     staffUserId?: number;
   }
-): Promise<void> {
+): Promise<{ externalId: string | null; error?: string; delivered: boolean }> {
   const result = await sendChannelReply(conversation, reply, opts);
   const channel = conversation.channel || 'whatsapp';
   const delivered =
@@ -66,4 +66,6 @@ export async function sendAndSaveChannelReply(
     is_ai: opts?.isAi !== false && !opts?.staffUserId,
     error_message: result.error ?? (delivered ? undefined : 'Send failed'),
   });
+
+  return { ...result, delivered };
 }

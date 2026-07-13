@@ -22,13 +22,15 @@ app.use(cookieParser());
 app.get('/health', async (_req, res) => {
   const link = getWhatsAppLinkStatus();
   const google = await getGoogleStatus();
+  const cloudConfigured = !!(config.whatsapp.token && config.whatsapp.phoneNumberId);
   res.json({
     status: 'ok',
     workspace: 'Bokas Tech',
     timestamp: new Date().toISOString(),
     database: config.databaseUrl ? 'postgres' : 'memory',
     ai: config.gemini.apiKey ? 'gemini' : 'faq-fallback',
-    whatsapp: link.connected || !!(config.whatsapp.token && config.whatsapp.phoneNumberId),
+    whatsapp: link.connected || cloudConfigured,
+    whatsappCloud: cloudConfigured,
     whatsappLink: link.status,
     google: google.connected ? google.email : 'disconnected',
   });

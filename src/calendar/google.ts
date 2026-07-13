@@ -12,8 +12,9 @@ function parseBusinessHours(hoursStr: string): {
   startHour: number;
   endHour: number;
 } {
-  const days = [1, 2, 3, 4, 5];
-  let startHour = 9;
+  // Default Mon–Fri; include Sat only if mentioned
+  const days = /sat/i.test(hoursStr) ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
+  let startHour = 8;
   let endHour = 17;
 
   const rangeMatch = hoursStr.match(/(\d{1,2})\s*(AM|PM)\s*-\s*(\d{1,2})\s*(AM|PM)/i);
@@ -45,14 +46,50 @@ function formatSlotLabel(start: Date, timezone: string): string {
   }
 }
 
+/** Weekday (0=Sun) and hour/minute in the business timezone — not server local. */
+function zonedParts(
+  date: Date,
+  timezone: string
+): { weekday: number; hour: number; minute: number } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    weekday: 'short',
+    hour: 'numeric',
+    minute: 'numeric',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  const weekdayMap: Record<string, number> = {
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+  };
+
+  return {
+    weekday: weekdayMap[get('weekday')] ?? date.getUTCDay(),
+    hour: parseInt(get('hour') || '0', 10),
+    minute: parseInt(get('minute') || '0', 10),
+  };
+}
+
+/** Advance roughly one wall-clock hour (UTC ms). Slot checks use zonedParts. */
+function addOneHour(date: Date): Date {
+  return new Date(date.getTime() + 60 * 60 * 1000);
+}
+
 export async function listAvailableSlots(count = 3): Promise<TimeSlot[]> {
-  const timezone = (await getBusinessConfig('timezone')) ?? 'UTC';
+  const timezone = (await getBusinessConfig('timezone')) ?? 'Africa/Gaborone';
   const durationMin = parseInt(
     (await getBusinessConfig('slot_duration_minutes')) ?? '60',
     10
   );
   const daysAhead = parseInt((await getBusinessConfig('booking_days_ahead')) ?? '14', 10);
-  const hoursStr = (await getBusinessConfig('business_hours')) ?? 'Mon-Fri 9AM-5PM';
+  const hoursStr = (await getBusinessConfig('business_hours')) ?? 'Mon-Fri 8AM-5PM';
   const { days, startHour, endHour } = parseBusinessHours(hoursStr);
 
   const now = new Date();
@@ -89,15 +126,20 @@ export async function listAvailableSlots(count = 3): Promise<TimeSlot[]> {
   }
 
   const slots: TimeSlot[] = [];
-  const cursor = new Date(now);
-  cursor.setMinutes(0, 0, 0);
-  cursor.setHours(cursor.getHours() + 1);
+  // Start from the next whole hour in business TZ
+  let cursor = new Date(now.getTime() + 60 * 60 * 1000);
+  const startParts = zonedParts(cursor, timezone);
+  if (startParts.minute > 0) {
+    cursor = new Date(cursor.getTime() + (60 - startParts.minute) * 60 * 1000);
+  }
 
-  while (slots.length < count && cursor < rangeEnd) {
-    const day = cursor.getDay();
-    const hour = cursor.getHours();
+  let guard = 0;
+  while (slots.length < count && cursor < rangeEnd && guard < 24 * daysAhead + 48) {
+    guard += 1;
+    const { weekday, hour } = zonedParts(cursor, timezone);
+    const durationHours = durationMin / 60;
 
-    if (days.includes(day) && hour >= startHour && hour + durationMin / 60 <= endHour) {
+    if (days.includes(weekday) && hour >= startHour && hour + durationHours <= endHour) {
       const start = new Date(cursor);
       const end = new Date(start.getTime() + durationMin * 60 * 1000);
       const overlaps = busy.some((b) => start < b.end && end > b.start);
@@ -110,7 +152,7 @@ export async function listAvailableSlots(count = 3): Promise<TimeSlot[]> {
       }
     }
 
-    cursor.setHours(cursor.getHours() + 1);
+    cursor = addOneHour(cursor);
   }
 
   return slots;
@@ -129,7 +171,7 @@ export async function createCalendarEvent(opts: {
     return { eventId: `local_${Date.now()}` };
   }
 
-  const timezone = opts.timezone ?? (await getBusinessConfig('timezone')) ?? 'UTC';
+  const timezone = opts.timezone ?? (await getBusinessConfig('timezone')) ?? 'Africa/Gaborone';
   const res = await fetch(
     `https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=${
       opts.attendeeEmail ? 'all' : 'none'
@@ -186,7 +228,7 @@ export async function rescheduleCalendarEvent(
   if (eventId.startsWith('local_')) return;
   const accessToken = await getAccessToken();
   if (!accessToken) return;
-  const tz = timezone ?? (await getBusinessConfig('timezone')) ?? 'UTC';
+  const tz = timezone ?? (await getBusinessConfig('timezone')) ?? 'Africa/Gaborone';
   await fetch(
     `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(
       eventId

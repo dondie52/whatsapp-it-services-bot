@@ -45,7 +45,8 @@ Customer: ${userMessage}
 
 Reply as the assistant. After your reply, append a JSON block on its own line like this:
 ---JSON---
-{"intent":"faq|qualify|book|handoff|general|reschedule|cancel|ticket","extracted":{"device_type":"","issue_description":"","urgency":"","service_type":"","preferred_time":"","customer_name":"","email":""},"confidence":0.9}`;
+{"intent":"faq|qualify|book|handoff|general|reschedule|cancel|ticket","extracted":{"service_type":"","issue_description":"","urgency":"","preferred_time":"","customer_name":"","email":"","device_type":""},"confidence":0.9}
+Put the package or service name in service_type and the project brief in issue_description. Leave device_type empty.`;
 
   try {
     const model = config.gemini.model;
@@ -140,24 +141,44 @@ function fallbackReply(
   }
 
   const extracted: Record<string, string> = {};
-  const devices = ['laptop', 'desktop', 'phone', 'printer', 'macbook', 'pc', 'computer', 'tablet'];
-  for (const d of devices) {
-    if (lower.includes(d)) {
-      extracted.device_type = d === 'pc' || d === 'computer' ? 'PC' : d;
+
+  const packages: Array<{ match: RegExp; label: string }> = [
+    { match: /\bstarter\b|\bstarter website\b/i, label: 'Starter Website' },
+    {
+      match: /\bbusiness website plus\b|\bwebsite plus\b|\bmost popular\b/i,
+      label: 'Business Website Plus',
+    },
+    {
+      match: /\bweb app\b|\bbusiness system\b|\bdashboard\b|\bbooking system\b/i,
+      label: 'Business System / Web App',
+    },
+    {
+      match: /\bautomation\b|\bai receptionist\b|\bdigital marketing\b|\bseo\b|\bads\b/i,
+      label: 'Business Automation & Marketing',
+    },
+    { match: /\bwebsite\b|\bweb site\b|\bsite\b/i, label: 'Website' },
+    { match: /\bmobile app\b|\bapp development\b|\bandroid\b|\bios\b/i, label: 'Mobile App' },
+  ];
+  for (const p of packages) {
+    if (p.match.test(userMessage)) {
+      extracted.service_type = p.label;
       break;
     }
   }
+
   if (
     !qualification.issue_description &&
-    (extracted.device_type || stage === 'qualify') &&
-    userMessage.length > 8
+    (extracted.service_type || stage === 'qualify') &&
+    userMessage.length > 8 &&
+    !/^(hi|hello|hey|ok|okay|yes|no|1|2|3)$/i.test(userMessage.trim())
   ) {
     extracted.issue_description = userMessage;
   }
 
   const wantsBook =
-    /\b(book|appointment|schedule|meeting|reserve|slot)\b/i.test(userMessage) ||
-    stage === 'book';
+    /\b(book|appointment|schedule|meeting|reserve|slot|consultation|quote)\b/i.test(
+      userMessage
+    ) || stage === 'book';
 
   if (stage === 'greet') {
     return {
@@ -169,11 +190,15 @@ function fallbackReply(
     };
   }
 
-  if (stage === 'qualify' && !qualification.device_type && !extracted.device_type) {
+  if (stage === 'qualify' && !qualification.service_type && !extracted.service_type) {
     return {
-      reply: 'What type of device is it? (e.g. laptop, desktop, phone, printer)',
+      reply:
+        'Which service are you interested in? Starter Website, Business Website Plus, Business System / Web App, or Business Automation & Marketing?',
       intent: 'qualify',
-      extracted: { ...extracted, issue_description: extracted.issue_description || userMessage },
+      extracted: {
+        ...extracted,
+        issue_description: extracted.issue_description || userMessage,
+      },
       confidence: 0.6,
     };
   }
@@ -183,11 +208,12 @@ function fallbackReply(
     !(qualification.issue_description || extracted.issue_description)
   ) {
     return {
-      reply: 'Got it. Can you describe the problem in more detail?',
+      reply:
+        'Got it. Briefly tell me about the project — goals, pages needed, or what you want built.',
       intent: 'qualify',
       extracted: {
         ...extracted,
-        device_type: extracted.device_type || userMessage,
+        service_type: extracted.service_type || qualification.service_type || '',
       },
       confidence: 0.6,
     };
@@ -195,7 +221,7 @@ function fallbackReply(
 
   if (wantsBook || stage === 'book' || stage === 'answer') {
     return {
-      reply: "I'd be happy to book that for you. Let me check available times.",
+      reply: "I'd be happy to book a consultation. Let me check available times.",
       intent: 'book',
       extracted,
       confidence: 0.75,
@@ -204,8 +230,8 @@ function fallbackReply(
 
   return {
     reply:
-      "I'd like to help you further. Would you like to book a service appointment, or do you have more questions?",
-    intent: 'book',
+      "I'd like to help you further. Would you like a quote, to book a consultation, or do you have more questions?",
+    intent: 'qualify',
     extracted,
     confidence: 0.5,
   };

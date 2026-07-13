@@ -38,7 +38,7 @@ export function initMemoryStore(): void {
     {
       question: 'What services does Bokas Tech offer?',
       answer:
-        'Bokas Tech provides IT support, consulting, systems setup, troubleshooting, and business technology assistance for our customers.',
+        'Bokas Tech is a web, mobile app, and digital marketing agency in Botswana. Packages: Starter Website (from P2,000), Business Website Plus (from P5,000), Business System / Web App (from P8,000), and Business Automation & Marketing (from P12,000).',
       category: 'services',
       sort_order: 1,
       active: true,
@@ -46,7 +46,7 @@ export function initMemoryStore(): void {
     {
       question: 'What are Bokas Tech business hours?',
       answer:
-        'Monday to Friday 8AM-6PM, Saturday 9AM-1PM. Support outside hours can be arranged on request.',
+        'Monday to Friday 8AM-5PM (Botswana time, Africa/Gaborone). Consultations outside hours can be arranged on request.',
       category: 'hours',
       sort_order: 2,
       active: true,
@@ -54,7 +54,7 @@ export function initMemoryStore(): void {
     {
       question: 'How do I book an appointment with Bokas Tech?',
       answer:
-        'Tell the AI receptionist what you need and when you are available. We will offer open slots and confirm your booking.',
+        'Tell the AI receptionist which package or project you need. We will offer open consultation slots and confirm your booking.',
       category: 'booking',
       sort_order: 3,
       active: true,
@@ -65,6 +65,22 @@ export function initMemoryStore(): void {
         'Ask to speak with a person at any time. A Bokas Tech employee will take over the conversation.',
       category: 'support',
       sort_order: 4,
+      active: true,
+    },
+    {
+      question: 'What is included in the Starter Website package?',
+      answer:
+        'Starter Website (P2,000): 1-5 pages, mobile responsive, contact form, basic SEO, about 7-day delivery, plus marketing and domain support as listed on our quote sheet.',
+      category: 'services',
+      sort_order: 5,
+      active: true,
+    },
+    {
+      question: 'What is included in Business Website Plus?',
+      answer:
+        'Business Website Plus (P5,000, most popular): up to 10 pages, photo gallery, WhatsApp chat widget, advanced SEO, Google Maps, about 14-day delivery, plus marketing and domain.',
+      category: 'services',
+      sort_order: 6,
       active: true,
     },
   ];
@@ -82,11 +98,11 @@ export function initMemoryStore(): void {
     'handoff_keywords',
     'human,agent,person,manager,speak to someone,talk to someone,real person'
   );
-  businessConfig.set('business_hours', 'Mon-Fri 8AM-6PM, Sat 9AM-1PM');
-  businessConfig.set('service_area', 'Available for Bokas Tech customers');
+  businessConfig.set('business_hours', 'Mon-Fri 8AM-5PM');
+  businessConfig.set('service_area', 'Botswana and remote clients');
   businessConfig.set('owner_notification_enabled', 'true');
   businessConfig.set('ai_receptionist_name', 'Bokas Tech AI receptionist');
-  businessConfig.set('timezone', 'America/New_York');
+  businessConfig.set('timezone', 'Africa/Gaborone');
   businessConfig.set('slot_duration_minutes', '60');
   businessConfig.set('booking_days_ahead', '14');
   businessConfig.set('google_refresh_token', '');

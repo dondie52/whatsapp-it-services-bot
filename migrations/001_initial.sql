@@ -62,14 +62,14 @@ INSERT INTO business_config (key, value) VALUES
   ('business_name', 'Bokas Tech'),
   ('greeting', 'Hello, welcome to Bokas Tech. I''m the Bokas Tech AI receptionist. How may I assist you today?'),
   ('handoff_keywords', 'human,agent,person,manager,speak to someone,talk to someone,real person'),
-  ('business_hours', 'Mon-Fri 8AM-6PM, Sat 9AM-1PM'),
-  ('service_area', 'Available for Bokas Tech customers'),
+  ('business_hours', 'Mon-Fri 8AM-5PM'),
+  ('service_area', 'Botswana and remote clients'),
   ('owner_notification_enabled', 'true')
 ON CONFLICT (key) DO NOTHING;
 
 -- Seed Bokas Tech FAQs
 INSERT INTO faq_entries (question, answer, category, sort_order) VALUES
-  ('What services does Bokas Tech offer?', 'Bokas Tech provides IT support, consulting, systems setup, troubleshooting, and business technology assistance for our customers.', 'services', 1),
-  ('What are Bokas Tech business hours?', 'Monday to Friday 8AM-6PM, Saturday 9AM-1PM. Support outside hours can be arranged on request.', 'hours', 2),
-  ('How do I book an appointment with Bokas Tech?', 'Tell the AI receptionist what you need and when you are available. We will offer open slots and confirm your booking.', 'booking', 3),
+  ('What services does Bokas Tech offer?', 'Bokas Tech is a web, mobile app, and digital marketing agency in Botswana. Packages: Starter Website (from P2,000), Business Website Plus (from P5,000), Business System / Web App (from P8,000), and Business Automation & Marketing (from P12,000).', 'services', 1),
+  ('What are Bokas Tech business hours?', 'Monday to Friday 8AM-5PM (Botswana time, Africa/Gaborone). Consultations outside hours can be arranged on request.', 'hours', 2),
+  ('How do I book an appointment with Bokas Tech?', 'Tell the AI receptionist which package or project you need. We will offer open consultation slots and confirm your booking.', 'booking', 3),
   ('How do I speak to a Bokas Tech team member?', 'Ask to speak with a person at any time. A Bokas Tech employee will take over the conversation.', 'support', 4);

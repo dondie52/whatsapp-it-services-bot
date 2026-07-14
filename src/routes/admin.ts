@@ -23,6 +23,7 @@ import {
   getAppointments,
   getAppointmentById,
   updateAppointment,
+  deleteConversationByExternalId,
 } from '../db/queries';
 import {
   listContacts,
@@ -85,6 +86,12 @@ import { generateReply } from '../ai/gemini';
 import { getActiveFaqs, getBusinessConfig, getRecentMessages } from '../db/queries';
 
 const TEST_USER = 'bokas_web_demo';
+const LEGACY_DEMO_CONVERSATIONS = [
+  { channel: 'whatsapp' as const, externalId: '+15559398213' },
+  { channel: 'whatsapp' as const, externalId: '26777775092' },
+  { channel: 'whatsapp' as const, externalId: '26776984827' },
+  { channel: 'platform' as const, externalId: TEST_USER },
+];
 
 const router = Router();
 
@@ -198,6 +205,20 @@ router.post('/logout', async (req: Request, res: Response) => {
   res.clearCookie('session_token');
   res.clearCookie('admin_token');
   res.json({ ok: true });
+});
+
+router.post('/cleanup/legacy-conversations', requireAuth, requireRole('manager'), async (_req, res) => {
+  try {
+    const removed: Array<{ channel: string; externalId: string }> = [];
+    for (const item of LEGACY_DEMO_CONVERSATIONS) {
+      const deleted = await deleteConversationByExternalId(item.channel, item.externalId);
+      if (deleted) removed.push(item);
+    }
+    res.json({ ok: true, removed });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to clean up legacy conversations' });
+  }
 });
 
 router.get('/me', requireAuth, (req, res) => {

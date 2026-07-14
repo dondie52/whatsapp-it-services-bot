@@ -403,6 +403,24 @@ export const memory = {
     return memory.getOrCreateConversation(channel, externalId);
   },
 
+  deleteConversationByExternalId(channel: Channel, externalId: string): boolean {
+    const key = convKey(channel, externalId);
+    const existingId = conversationsByKey.get(key);
+    if (!existingId) return false;
+    conversations.delete(existingId);
+    conversationsByKey.delete(key);
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].conversation_id === existingId) messages.splice(i, 1);
+    }
+    for (let i = appointments.length - 1; i >= 0; i--) {
+      if (appointments[i].conversation_id === existingId) appointments.splice(i, 1);
+    }
+    for (let i = leads.length - 1; i >= 0; i--) {
+      if (leads[i].conversation_id === existingId) leads.splice(i, 1);
+    }
+    return true;
+  },
+
   createAppointment(data: {
     conversation_id?: number;
     customer_name?: string;

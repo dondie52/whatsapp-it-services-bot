@@ -610,6 +610,25 @@ export async function resetTestConversation(
   return getOrCreateConversation(channel, externalId);
 }
 
+export async function deleteConversationByExternalId(
+  channel: Channel,
+  externalId: string
+): Promise<boolean> {
+  if (useMemory()) return memory.deleteConversationByExternalId(channel, externalId);
+
+  const existing = await queryOne<Conversation>(
+    'SELECT * FROM conversations WHERE channel = $1 AND external_id = $2',
+    [channel, externalId]
+  );
+  if (!existing) return false;
+
+  await query('DELETE FROM appointments WHERE conversation_id = $1', [existing.id]);
+  await query('DELETE FROM messages WHERE conversation_id = $1', [existing.id]);
+  await query('DELETE FROM leads WHERE conversation_id = $1', [existing.id]);
+  await query('DELETE FROM conversations WHERE id = $1', [existing.id]);
+  return true;
+}
+
 export async function createAppointment(data: {
   conversation_id?: number;
   customer_name?: string;

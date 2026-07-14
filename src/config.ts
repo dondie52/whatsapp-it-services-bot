@@ -89,7 +89,7 @@ export function getWhatsAppCloudStatus() {
     phoneNumberId: config.whatsapp.phoneNumberId
       ? `${config.whatsapp.phoneNumberId.slice(0, 4)}…`
       : '',
-    verifyToken: config.whatsapp.verifyToken,
+    hasVerifyToken: !!config.whatsapp.verifyToken,
     hasToken: !!config.whatsapp.token,
   };
 }

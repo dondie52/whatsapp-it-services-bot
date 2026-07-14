@@ -7,6 +7,8 @@ function useMemory(): boolean {
   return !config.databaseUrl;
 }
 
+const memoryAutomations: Array<Record<string, unknown>> = [];
+
 export async function writeAuditLog(data: {
   workspace_id?: number;
   user_id?: number;
@@ -459,10 +461,47 @@ export async function listInternalNotes(conversationId?: number, contactId?: num
 }
 
 export async function listAutomations(workspaceId: number) {
-  if (useMemory()) return [];
+  if (useMemory()) return memoryAutomations.filter((item) => item.workspace_id === workspaceId);
   return query(`SELECT * FROM automation_rules WHERE workspace_id = $1 ORDER BY id`, [
     workspaceId,
   ]);
+}
+
+export async function createAutomation(data: {
+  workspace_id: number;
+  name: string;
+  trigger_type: string;
+  conditions?: Record<string, unknown>;
+  actions?: Array<Record<string, unknown>>;
+  active?: boolean;
+}) {
+  if (useMemory()) {
+    const row = { id: memoryAutomations.length + 1, conditions: {}, actions: [], active: true, created_at: new Date(), ...data };
+    memoryAutomations.push(row);
+    return row;
+  }
+  const rows = await query(
+    `INSERT INTO automation_rules (workspace_id, name, trigger_type, conditions, actions, active)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+    [data.workspace_id, data.name, data.trigger_type, data.conditions ?? {}, data.actions ?? [], data.active ?? true]
+  );
+  return rows[0];
+}
+
+export async function updateAutomation(id: number, updates: Partial<{ name: string; trigger_type: string; conditions: Record<string, unknown>; actions: Array<Record<string, unknown>>; active: boolean }>) {
+  if (useMemory()) {
+    const row = memoryAutomations.find((item) => item.id === id);
+    if (row) Object.assign(row, updates);
+    return row;
+  }
+  const allowed = ['name', 'trigger_type', 'conditions', 'actions', 'active'];
+  const entries = Object.entries(updates).filter(([key, value]) => allowed.includes(key) && value !== undefined);
+  if (!entries.length) return queryOne(`SELECT * FROM automation_rules WHERE id = $1`, [id]);
+  const params: unknown[] = entries.map(([, value]) => value);
+  params.push(id);
+  const sets = entries.map(([key], index) => `${key} = $${index + 1}`);
+  const rows = await query(`UPDATE automation_rules SET ${sets.join(', ')} WHERE id = $${entries.length + 1} RETURNING *`, params);
+  return rows[0];
 }
 
 export async function getReportSummary(workspaceId: number) {

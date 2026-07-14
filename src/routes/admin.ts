@@ -24,6 +24,8 @@ import {
   getAppointmentById,
   updateAppointment,
   deleteConversationByExternalId,
+  clearConversationById,
+  deleteConversationById,
 } from '../db/queries';
 import {
   listContacts,
@@ -218,6 +220,34 @@ router.post('/cleanup/legacy-conversations', requireAuth, requireRole('manager')
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to clean up legacy conversations' });
+  }
+});
+
+router.post('/conversations/:id/clear', requireAuth, requireRole('manager'), async (req, res) => {
+  try {
+    const ok = await clearConversationById(paramId(req));
+    if (!ok) {
+      res.status(404).json({ error: 'Conversation not found' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to clear conversation' });
+  }
+});
+
+router.delete('/conversations/:id', requireAuth, requireRole('manager'), async (req, res) => {
+  try {
+    const ok = await deleteConversationById(paramId(req));
+    if (!ok) {
+      res.status(404).json({ error: 'Conversation not found' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to delete conversation' });
   }
 });
 

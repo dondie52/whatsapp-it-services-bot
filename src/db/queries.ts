@@ -629,6 +629,43 @@ export async function deleteConversationByExternalId(
   return true;
 }
 
+export async function clearConversationById(id: number): Promise<boolean> {
+  if (useMemory()) return memory.clearConversationById(id);
+
+  const existing = await queryOne<Conversation>('SELECT * FROM conversations WHERE id = $1', [id]);
+  if (!existing) return false;
+
+  await query('DELETE FROM appointments WHERE conversation_id = $1', [id]);
+  await query('DELETE FROM messages WHERE conversation_id = $1', [id]);
+  await query('DELETE FROM leads WHERE conversation_id = $1', [id]);
+  await query(
+    `UPDATE conversations
+     SET unread_count = 0,
+         last_message_at = NULL,
+         stage = 'greet',
+         bot_paused = FALSE,
+         handling_mode = 'ai',
+         status = 'open',
+         updated_at = NOW()
+     WHERE id = $1`,
+    [id]
+  );
+  return true;
+}
+
+export async function deleteConversationById(id: number): Promise<boolean> {
+  if (useMemory()) return memory.deleteConversationById(id);
+
+  const existing = await queryOne<Conversation>('SELECT * FROM conversations WHERE id = $1', [id]);
+  if (!existing) return false;
+
+  await query('DELETE FROM appointments WHERE conversation_id = $1', [id]);
+  await query('DELETE FROM messages WHERE conversation_id = $1', [id]);
+  await query('DELETE FROM leads WHERE conversation_id = $1', [id]);
+  await query('DELETE FROM conversations WHERE id = $1', [id]);
+  return true;
+}
+
 export async function createAppointment(data: {
   conversation_id?: number;
   customer_name?: string;

@@ -421,6 +421,45 @@ export const memory = {
     return true;
   },
 
+  clearConversationById(id: number): boolean {
+    const conv = conversations.get(id);
+    if (!conv) return false;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].conversation_id === id) messages.splice(i, 1);
+    }
+    for (let i = appointments.length - 1; i >= 0; i--) {
+      if (appointments[i].conversation_id === id) appointments.splice(i, 1);
+    }
+    for (let i = leads.length - 1; i >= 0; i--) {
+      if (leads[i].conversation_id === id) leads.splice(i, 1);
+    }
+    conv.unread_count = 0;
+    conv.last_message_at = null;
+    conv.stage = 'greet';
+    conv.bot_paused = false;
+    conv.handling_mode = 'ai';
+    conv.status = 'open';
+    conv.updated_at = new Date();
+    return true;
+  },
+
+  deleteConversationById(id: number): boolean {
+    const conv = conversations.get(id);
+    if (!conv) return false;
+    conversations.delete(id);
+    conversationsByKey.delete(convKey(conv.channel, conv.external_id));
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].conversation_id === id) messages.splice(i, 1);
+    }
+    for (let i = appointments.length - 1; i >= 0; i--) {
+      if (appointments[i].conversation_id === id) appointments.splice(i, 1);
+    }
+    for (let i = leads.length - 1; i >= 0; i--) {
+      if (leads[i].conversation_id === id) leads.splice(i, 1);
+    }
+    return true;
+  },
+
   createAppointment(data: {
     conversation_id?: number;
     customer_name?: string;

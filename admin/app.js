@@ -220,6 +220,8 @@ async function openConversation(id, silent = false) {
       ${channelBadge(c.channel)} ${modeBadge(mode)}
     </div>
     <div class="row-actions">
+      <button class="btn-secondary" id="btn-clear-chat">Clear chat</button>
+      <button class="btn-danger" id="btn-delete-chat">Delete</button>
       ${mode === 'ai'
         ? `<button class="btn-secondary" id="btn-takeover">Take over</button>`
         : `<button class="btn-secondary" id="btn-return-ai">Return to AI</button>`}
@@ -239,6 +241,24 @@ async function openConversation(id, silent = false) {
     await api(`/conversations/${id}/return-ai`, { method: 'POST', body: '{}' });
     toast('Returned to AI');
     openConversation(id);
+  });
+  $('btn-clear-chat')?.addEventListener('click', async () => {
+    if (!confirm('Clear this chat history? This keeps the conversation but deletes messages, leads, and appointments linked to it.')) return;
+    await api(`/conversations/${id}/clear`, { method: 'POST', body: '{}' });
+    toast('Conversation cleared');
+    openConversation(id);
+    loadConversationList(true);
+  });
+  $('btn-delete-chat')?.addEventListener('click', async () => {
+    if (!confirm('Delete this conversation permanently? This removes the thread and linked records.')) return;
+    await api(`/conversations/${id}`, { method: 'DELETE' });
+    toast('Conversation deleted');
+    selectedConversationId = null;
+    $('thread-header').classList.add('hidden');
+    $('composer').classList.add('hidden');
+    $('message-thread').innerHTML = '<div class="empty">Select a conversation</div>';
+    $('contact-panel').innerHTML = '';
+    loadConversationList(true);
   });
   $('status-select')?.addEventListener('change', async (e) => {
     await api(`/conversations/${id}/status`, {

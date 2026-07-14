@@ -23,6 +23,7 @@ import {
   getAppointments,
   getAppointmentById,
   updateAppointment,
+  deleteConversationByExternalId,
 } from '../db/queries';
 import {
   listContacts,
@@ -47,6 +48,8 @@ import {
   listTeamMembers,
   createTeamMember,
   listAutomations,
+  createAutomation,
+  updateAutomation,
   getReportSummary,
   listIntegrations,
   writeAuditLog,
@@ -85,6 +88,12 @@ import { generateReply } from '../ai/gemini';
 import { getActiveFaqs, getBusinessConfig, getRecentMessages } from '../db/queries';
 
 const TEST_USER = 'bokas_web_demo';
+const LEGACY_DEMO_CONVERSATIONS = [
+  { channel: 'whatsapp' as const, externalId: '+15559398213' },
+  { channel: 'whatsapp' as const, externalId: '26777775092' },
+  { channel: 'whatsapp' as const, externalId: '26776984827' },
+  { channel: 'platform' as const, externalId: TEST_USER },
+];
 
 const router = Router();
 
@@ -198,6 +207,20 @@ router.post('/logout', async (req: Request, res: Response) => {
   res.clearCookie('session_token');
   res.clearCookie('admin_token');
   res.json({ ok: true });
+});
+
+router.post('/cleanup/legacy-conversations', requireAuth, requireRole('manager'), async (_req, res) => {
+  try {
+    const removed: Array<{ channel: string; externalId: string }> = [];
+    for (const item of LEGACY_DEMO_CONVERSATIONS) {
+      const deleted = await deleteConversationByExternalId(item.channel, item.externalId);
+      if (deleted) removed.push(item);
+    }
+    res.json({ ok: true, removed });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to clean up legacy conversations' });
+  }
 });
 
 router.get('/me', requireAuth, (req, res) => {
@@ -707,12 +730,51 @@ router.get('/automations', requireAuth, async (req, res) => {
   }
 });
 
+router.post('/automations', requireAuth, requireRole('manager'), async (req, res) => {
+  try {
+    const { name, trigger_type, conditions, actions, active } = req.body;
+    if (!name?.trim() || !trigger_type?.trim() || !Array.isArray(actions) || actions.length === 0) {
+      res.status(400).json({ error: 'Name, trigger, and at least one action are required' });
+      return;
+    }
+    const automation = await createAutomation({ workspace_id: req.user!.workspace_id, name: name.trim(), trigger_type, conditions, actions, active });
+    await writeAuditLog({ workspace_id: req.user!.workspace_id, user_id: req.user!.id, action: 'automation.create', entity_type: 'automation', entity_id: (automation as { id: number }).id });
+    res.json(automation);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to create automation' });
+  }
+});
+
+router.patch('/automations/:id', requireAuth, requireRole('manager'), async (req, res) => {
+  try {
+    const automation = await updateAutomation(paramId(req), req.body);
+    res.json(automation);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to update automation' });
+  }
+});
+
 router.get('/reports/summary', requireAuth, async (req, res) => {
   try {
     res.json(await getReportSummary(req.user!.workspace_id));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to load reports' });
+  }
+});
+
+router.get('/reports/export.csv', requireAuth, async (req, res) => {
+  try {
+    const summary = await getReportSummary(req.user!.workspace_id) as Record<string, number>;
+    const lines = ['metric,value', ...Object.entries(summary).map(([key, value]) => `${key},${value}`)];
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="bokas-report-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(lines.join('\n'));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to export report' });
   }
 });
 
@@ -1082,6 +1144,18 @@ router.get('/whatsapp', requireAuth, (_req, res) => {
 
 router.get('/whatsapp/cloud', requireAuth, (_req, res) => {
   res.json(getWhatsAppCloudStatus());
+});
+
+router.post('/whatsapp/test', requireAuth, requireRole('manager'), async (req, res) => {
+  const link = getWhatsAppLinkStatus();
+  const cloud = getWhatsAppCloudStatus();
+  const checks = {
+    token_saved: cloud.hasToken,
+    phone_number_connected: !!cloud.phoneNumberId || link.connected,
+    configuration_complete: cloud.configured || link.connected,
+  };
+  await writeAuditLog({ workspace_id: req.user!.workspace_id, user_id: req.user!.id, action: 'integration.whatsapp_test', details: checks });
+  res.status(checks.configuration_complete ? 200 : 422).json({ ok: checks.configuration_complete, checks, message: checks.configuration_complete ? 'WhatsApp configuration is ready' : 'WhatsApp configuration needs attention' });
 });
 
 router.post('/whatsapp/cloud', requireAuth, requireRole('manager'), (req, res) => {

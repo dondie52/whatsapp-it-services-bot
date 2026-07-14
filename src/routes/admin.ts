@@ -47,6 +47,7 @@ import {
   listInternalNotes,
   listTeamMembers,
   createTeamMember,
+  updateTeamMember,
   listAutomations,
   createAutomation,
   updateAutomation,
@@ -393,6 +394,15 @@ router.post('/conversations/:id/status', requireAuth, requireRole('agent'), asyn
   }
 });
 
+router.post('/conversations/:id/mark-unread', requireAuth, requireRole('agent'), async (req, res) => {
+  try {
+    res.json(await updateConversation(paramId(req), { unread_count: 1 }));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to mark conversation unread' });
+  }
+});
+
 router.post('/conversations/:id/reply', requireAuth, requireRole('agent'), async (req, res) => {
   try {
     const id = paramId(req);
@@ -717,6 +727,21 @@ router.post('/team', requireAuth, requireRole('manager'), async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to create team member' });
+  }
+});
+
+router.patch('/team/:id', requireAuth, requireRole('manager'), async (req, res) => {
+  try {
+    if (paramId(req) === req.user!.id && req.body.active === false) {
+      res.status(400).json({ error: 'You cannot deactivate your own account' });
+      return;
+    }
+    const member = await updateTeamMember(paramId(req), req.body);
+    await writeAuditLog({ workspace_id: req.user!.workspace_id, user_id: req.user!.id, action: 'team.update', entity_type: 'user', entity_id: paramId(req), details: { role: req.body.role, active: req.body.active } });
+    res.json(member);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to update team member' });
   }
 });
 

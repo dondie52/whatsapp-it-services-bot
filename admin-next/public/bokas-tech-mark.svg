@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Bokas Tech</title>
+  <rect width="64" height="64" rx="18" fill="#1b1916"/>
+  <path d="M16 14h19c9 0 14 4 14 11 0 4-2 7-6 9 5 2 7 5 7 10 0 8-6 12-16 12H16V14Zm11 9v7h7c3 0 5-1 5-4s-2-3-5-3h-7Zm0 16v8h8c3 0 5-1 5-4s-2-4-6-4h-7Z" fill="#67d8aa"/>
+  <path d="M35 14h18v9h-6v24h-9V23h-3v-9Z" fill="#d7b47a"/>
+  <circle cx="51" cy="51" r="4" fill="#67d8aa"/>
+</svg>

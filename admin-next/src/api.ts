@@ -28,6 +28,8 @@ export const post = <T>(path: string, body: unknown = {}) =>
 export const patch = <T>(path: string, body: unknown) =>
   api<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
 
+export const remove = <T>(path: string) => api<T>(path, { method: 'DELETE' });
+
 export function formatPhone(value?: string | null) {
   const digits = (value || '').replace(/\D/g, '');
   if (digits.startsWith('267') && digits.length === 11) {

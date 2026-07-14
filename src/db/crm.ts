@@ -121,7 +121,7 @@ export async function createAiToolCall(data: {
 export async function listTeamMembers(workspaceId: number) {
   if (useMemory()) return memoryCrm.listUsers();
   return query(
-    `SELECT u.id, u.email, u.display_name, tm.role, tm.workspace_id, w.name as workspace_name
+    `SELECT u.id, u.email, u.display_name, tm.role, tm.workspace_id, tm.active, w.name as workspace_name
      FROM team_members tm
      JOIN users u ON u.id = tm.user_id
      JOIN workspaces w ON w.id = tm.workspace_id
@@ -163,6 +163,19 @@ export async function createTeamMember(data: {
     workspace_id: data.workspace_id,
     workspace_name: 'Bokas Tech',
   };
+}
+
+export async function updateTeamMember(id: number, updates: { role?: Role; active?: boolean }) {
+  if (useMemory()) return null;
+  if (updates.role !== undefined) {
+    await query(`UPDATE team_members SET role = $1 WHERE user_id = $2`, [updates.role, id]);
+    await query(`UPDATE users SET role = $1, updated_at = NOW() WHERE id = $2`, [updates.role, id]);
+  }
+  if (updates.active !== undefined) {
+    await query(`UPDATE team_members SET active = $1 WHERE user_id = $2`, [updates.active, id]);
+    await query(`UPDATE users SET active = $1, updated_at = NOW() WHERE id = $2`, [updates.active, id]);
+  }
+  return queryOne(`SELECT u.id, u.email, u.display_name, tm.role, tm.active FROM users u JOIN team_members tm ON tm.user_id = u.id WHERE u.id = $1 LIMIT 1`, [id]);
 }
 
 export async function listTasks(workspaceId: number, status?: string) {

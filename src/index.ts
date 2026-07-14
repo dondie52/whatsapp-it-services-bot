@@ -42,6 +42,12 @@ app.use('/api/chat', chatRouter);
 
 app.use('/admin', express.static(path.join(__dirname, '../admin')));
 
+const nextAdminPath = path.join(__dirname, '../admin-next-dist');
+app.use('/admin-next', express.static(nextAdminPath));
+app.get('/admin-next/{*path}', (_req, res) => {
+  res.sendFile(path.join(nextAdminPath, 'index.html'));
+});
+
 app.get('/privacy', (_req, res) => {
   res.sendFile(path.join(__dirname, '../admin/privacy.html'));
 });

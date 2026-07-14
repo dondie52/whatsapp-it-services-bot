@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   root: 'admin-next',
-  base: '/admin-next/',
+  base: '/admin/',
   plugins: [react()],
   build: {
     outDir: '../admin-next-dist',

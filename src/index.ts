@@ -46,9 +46,35 @@ app.get('/privacy', (_req, res) => {
   res.sendFile(path.join(__dirname, '../admin/privacy.html'));
 });
 
-// No public marketing site — redirect root to the authenticated dashboard
 app.get('/', (_req, res) => {
-  res.redirect(302, '/admin');
+  const cloudConfigured = !!(config.whatsapp.token && config.whatsapp.phoneNumberId);
+  res
+    .status(200)
+    .type('html')
+    .send(`<!doctype html>
+      <html lang="en">
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <title>Bokas Tech CRM</title>
+          <style>
+            body { margin: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0b1220; color: #e5eefc; display: grid; place-items: center; min-height: 100vh; }
+            main { width: min(92vw, 720px); padding: 32px; border: 1px solid rgba(255,255,255,.12); border-radius: 16px; background: rgba(255,255,255,.04); box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+            h1 { margin: 0 0 8px; font-size: clamp(2rem, 4vw, 3rem); }
+            p { margin: 0 0 12px; line-height: 1.6; color: rgba(229, 238, 252, .82); }
+            a { color: #9bd3ff; }
+            .meta { margin-top: 18px; font-size: .95rem; color: rgba(229, 238, 252, .72); }
+          </style>
+        </head>
+        <body>
+          <main>
+            <h1>Bokas Tech CRM is running</h1>
+            <p>Webhook bot and admin services are online.</p>
+            <p>Health: <a href="/health">/health</a> | Admin: <a href="/admin">/admin</a> | Privacy: <a href="/privacy">/privacy</a></p>
+            <p class="meta">WhatsApp Cloud: ${cloudConfigured ? 'configured' : 'not configured'}.</p>
+          </main>
+        </body>
+      </html>`);
 });
 
 async function start() {

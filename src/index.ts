@@ -40,12 +40,18 @@ app.use('/webhook', webhookRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/chat', chatRouter);
 
-app.use('/admin', express.static(path.join(__dirname, '../admin')));
-
 const nextAdminPath = path.join(__dirname, '../admin-next-dist');
-app.use('/admin-next', express.static(nextAdminPath));
-app.get('/admin-next/{*path}', (_req, res) => {
+const legacyAdminPath = path.join(__dirname, '../admin');
+
+app.use('/admin-legacy', express.static(legacyAdminPath));
+app.use('/admin', express.static(nextAdminPath));
+app.get('/admin/{*path}', (_req, res) => {
   res.sendFile(path.join(nextAdminPath, 'index.html'));
+});
+app.get('/admin-next', (_req, res) => res.redirect(302, '/admin'));
+app.get('/admin-next/{*path}', (req, res) => {
+  const suffix = req.params.path;
+  res.redirect(302, `/admin/${Array.isArray(suffix) ? suffix.join('/') : suffix}`);
 });
 
 app.get('/privacy', (_req, res) => {
